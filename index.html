@@ -249,6 +249,15 @@
   .product-card.disabled .pprice{ color:var(--text-dim); }
   .product-card.presale{ border-color:var(--brass-dim); border-style:dashed; }
   .product-empty{ grid-column:1/-1; }
+  /* kits */
+  .product-card.kit{ border-color:#d9bf86; background:#fbf3df; }
+  .product-card.kit .pname{ color:var(--brass-dim); }
+  .kit-section-title{ font-size:11px; text-transform:uppercase; letter-spacing:1.5px; color:var(--text-dim); font-weight:600; margin:4px 0 8px; }
+  .kit-comp{ border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:10px; background:var(--panel); }
+  .kit-comp .kit-preview{ font-size:11.5px; color:var(--text-dim); margin-top:4px; }
+  .kit-comp .kit-preview b{ color:var(--ink-2); font-weight:600; }
+  .tag-kit{ background:#8a5f20; color:#fbf3df; }
+  .kit-cart-comps{ font-size:11.5px; color:var(--text-dim); }
 
   /* ---------- linhas de pagamento (dividir pagamento) ---------- */
   .payment-row{ display:flex; gap:8px; align-items:center; margin-bottom:8px; flex-wrap:wrap; }
@@ -355,6 +364,11 @@
             <h2 style="margin:0;">Produtos</h2>
             <input type="text" id="product-search" placeholder="Buscar produto...">
           </div>
+          <div id="kit-grid-box" style="display:none; margin-bottom:14px;">
+            <div class="kit-section-title">Kits</div>
+            <div class="product-grid" id="kit-grid"></div>
+            <div class="kit-section-title" style="margin-top:14px;">Produtos avulsos</div>
+          </div>
           <div class="product-grid" id="product-grid"></div>
         </div>
 
@@ -442,6 +456,25 @@
         <table>
           <thead id="products-thead"></thead>
           <tbody id="products-table"></tbody>
+        </table>
+        </div>
+      </div>
+      <div class="panel">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; flex-wrap:wrap; gap:10px;">
+          <h2 style="margin:0;">Kits <span class="count" id="kit-count"></span></h2>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-ghost btn-sm" id="btn-seed-kits" style="display:none;">Criar os kits da lista</button>
+            <button class="btn btn-brass btn-sm" id="btn-new-kit">+ Novo kit</button>
+          </div>
+        </div>
+        <div style="font-size:11.5px; color:var(--text-dim); margin-bottom:12px;">
+          O kit sai pelo preço fixo e dá baixa em cada produto que o compõe. Quando um item do kit tem mais de uma opção (ex.: bíblia de qualquer cor), quem está no caixa escolhe na hora.
+          <b>Disponíveis</b> é a quantidade de kits montados; em branco = sem limite (vale só o estoque dos produtos).
+        </div>
+        <div style="overflow-x:auto;">
+        <table>
+          <thead><tr><th>Kit</th><th>Preço</th><th>Composição</th><th>Disponíveis</th><th>Vendidos</th><th></th></tr></thead>
+          <tbody id="kits-table"></tbody>
         </table>
         </div>
       </div>
@@ -590,6 +623,14 @@
         </table>
         </div>
       </div>
+      <div class="panel" id="report-kits-panel" style="display:none;">
+        <h2>Kits vendidos no período <span class="count" id="report-kits-count"></span></h2>
+        <div style="font-size:12px; color:var(--text-dim); margin:-6px 0 10px;">Os produtos dos kits também entram em "Vendas por produto" acima, com o valor do kit dividido entre eles.</div>
+        <table>
+          <thead><tr><th>Kit</th><th>Quantidade</th><th>Faturamento</th></tr></thead>
+          <tbody id="report-kits"></tbody>
+        </table>
+      </div>
       <div class="panel" id="devoc-audit-panel" style="display:none;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <h2 style="margin:0;">Conferência dos devocionários · 18/10 <span class="count" id="devoc-audit-count"></span></h2>
@@ -725,6 +766,39 @@
   </div>
 </div>
 
+<!-- Modal: escolher opções do kit (venda) -->
+<div class="modal-bg" id="modal-kit-sell">
+  <div class="modal">
+    <button class="close-x" data-close="modal-kit-sell">✕</button>
+    <h3 id="kit-sell-title">Kit</h3>
+    <div class="mono" style="font-size:20px; color:var(--brass); font-weight:600; margin:-4px 0 12px;" id="kit-sell-price"></div>
+    <div id="kit-sell-slots"></div>
+    <button class="btn btn-brass btn-block" id="btn-kit-add">Adicionar ao carrinho</button>
+  </div>
+</div>
+
+<!-- Modal: cadastrar / editar kit -->
+<div class="modal-bg" id="modal-kit-edit">
+  <div class="modal" style="max-width:560px;">
+    <button class="close-x" data-close="modal-kit-edit">✕</button>
+    <h3 id="kit-edit-title">Novo kit</h3>
+    <div class="field"><label>Nome do kit</label><input id="ke-name" type="text" placeholder="Ex: Kit 1 - Bíblia + Devocionário"></div>
+    <div class="row-flex">
+      <div class="field"><label>Preço do kit (R$)</label><input id="ke-price" type="text" inputmode="decimal" placeholder="0,00"></div>
+      <div class="field"><label>Kits disponíveis</label><input id="ke-available" type="number" min="0" placeholder="sem limite"></div>
+    </div>
+    <label style="font-size:12.5px; cursor:pointer; display:block; margin:4px 0 12px;"><input type="checkbox" id="ke-active" checked> Mostrar este kit na tela de venda</label>
+    <div class="kit-section-title">Itens do kit</div>
+    <div style="font-size:11.5px; color:var(--text-dim); margin:-4px 0 10px;">
+      Em <b>Nome contém</b>, escreva parte do nome do produto. Separe alternativas por vírgula; palavras juntas precisam aparecer todas (ex.: <i>bobbie natal</i>).
+      Se mais de um produto servir, o caixa escolhe na hora da venda. Abaixo de cada item aparece quais produtos foram encontrados.
+    </div>
+    <div id="ke-comps"></div>
+    <button class="link-btn" id="btn-ke-add-comp" style="margin-bottom:14px;">+ adicionar item</button>
+    <button class="btn btn-brass btn-block" id="btn-save-kit">Salvar kit</button>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <!-- ======================= FIREBASE ======================= -->
@@ -771,7 +845,9 @@ let currentUser = null;
 let products = [];      // {id,name,category,costPrice,salePrice,stock,minStock,presaleQty}
 let sales = [];         // {id,date,items,total,payments:[{method,amount}],cashReceived,changeGiven,seller,note}
 let movements = [];     // {id,date,productId,productName,type,qty,reason,user}
-let cart = [];           // {productId,name,category,unitPrice,qty}
+let cart = [];           // {productId,name,category,unitPrice,qty} ou kit: {kind:'kit',kitId,name,unitPrice,qty,components:[...]}
+let kits = [];           // {id,name,price,available,active,components:[{label,qty,match,exclude}]}
+let unsubKits = null;
 let paymentRows = [{method:'Pix', amount:0}]; // linhas de pagamento da venda atual (permite dividir)
 let unsubProducts=null, unsubSales=null, unsubMov=null, unsubCaixa=null;
 
@@ -862,6 +938,7 @@ auth.onAuthStateChanged(user=>{
     if(unsubSales) unsubSales();
     if(unsubMov) unsubMov();
     if(unsubCaixa) unsubCaixa();
+    if(unsubKits) unsubKits();
   }
 });
 
@@ -897,6 +974,15 @@ function attachListeners(){
     movements = snap.docs.map(d=>({id:d.id, ...d.data()}));
     renderMovements();
   });
+  unsubKits = db.collection('kits').onSnapshot(snap=>{
+    kits = snap.docs.map(d=>({id:d.id, ...d.data()}))
+      .sort((a,b)=> (a.name||'').localeCompare(b.name||'','pt-BR',{numeric:true}));
+    renderKitsTable();
+    renderProductGrid();
+  }, err=>{
+    console.error(err);
+    document.getElementById('kits-table').innerHTML = `<tr><td colspan="6"><div class="empty-state">Não foi possível ler os kits. Verifique se as regras do Firebase liberam a coleção <b>kits</b>.</div></td></tr>`;
+  });
   unsubCaixa = db.collection('cashbox').orderBy('date','asc').onSnapshot(snap=>{
     caixaLanc = snap.docs.map(d=>({id:d.id, ...d.data()}));
     caixaSalesStale = true;
@@ -906,6 +992,263 @@ function attachListeners(){
     document.getElementById('cx-extrato').innerHTML = `<tr><td colspan="8"><div class="empty-state">Não foi possível ler o caixa. Verifique se as regras do Firebase liberam a coleção <b>cashbox</b>.</div></td></tr>`;
   });
 }
+
+
+/* ================================ KITS ==================================
+   Coleção "kits": {name, price, available (nº de kits montados, ou ausente = sem limite),
+   active, sold, components:[{label, qty, match:"biblia", exclude:"natal"}]}.
+   Cada item do kit acha os produtos pelo nome: "match" tem alternativas separadas por vírgula
+   e, dentro de cada uma, todas as palavras precisam aparecer. Se sobrar mais de um produto,
+   o caixa escolhe na venda. Na venda, cada produto do kit vira um item da venda com o valor do
+   kit dividido proporcionalmente ao preço de cada produto (assim estoque, relatórios,
+   cancelamento e troca continuam funcionando igual). */
+function normTxt(t){ return String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(); }
+function kitCompProducts(comp){
+  const alts = String(comp.match||'').split(',').map(a=>normTxt(a).trim()).filter(Boolean);
+  const excl = String(comp.exclude||'').split(',').map(a=>normTxt(a).trim()).filter(Boolean);
+  if(!alts.length) return [];
+  return products.filter(p=>{
+    const hay = normTxt(p.name+' '+(p.category||''));
+    const ok = alts.some(a=> a.split(/\s+/).every(w=>hay.includes(w)));
+    return ok && !excl.some(e=> e.split(/\s+/).every(w=>hay.includes(w)));
+  }).sort((a,b)=> a.name.localeCompare(b.name,'pt-BR') || (a.category||'').localeCompare(b.category||'','pt-BR'));
+}
+function prodLabel(p){ return p.name + (p.category && !normTxt(p.name).includes(normTxt(p.category)) ? ' – '+p.category : ''); }
+/* Quanto de cada produto o carrinho já usa (avulso + dentro de kits). */
+function cartNeed(){
+  const need = {};
+  cart.forEach(c=>{
+    if(c.kind==='kit') c.components.forEach(k=>{ need[k.productId] = (need[k.productId]||0) + k.qty*c.qty; });
+    else need[c.productId] = (need[c.productId]||0) + c.qty;
+  });
+  return need;
+}
+function cartKitNeed(){
+  const n = {};
+  cart.filter(c=>c.kind==='kit').forEach(c=>{ n[c.kitId] = (n[c.kitId]||0) + c.qty; });
+  return n;
+}
+function kitCompsText(comps){ return comps.map(k=>(k.qty>1?k.qty+'× ':'')+k.label).join(' + '); }
+function kitAvailability(k){
+  // devolve texto de bloqueio ou null
+  if(typeof k.available==='number' && k.available - (cartKitNeed()[k.id]||0) <= 0) return 'esgotado';
+  const need = cartNeed();
+  for(const comp of (k.components||[])){
+    const ok = kitCompProducts(comp).some(p=> (p.stock||0) - (need[p.id]||0) >= (comp.qty||1));
+    if(!ok) return `sem ${comp.label||'item'}`;
+  }
+  return (k.components||[]).length ? null : 'sem itens';
+}
+function kitLineCanGrow(c){
+  const k = kits.find(x=>x.id===c.kitId);
+  if(k && typeof k.available==='number' && (cartKitNeed()[k.id]||0)+1 > k.available) return `Só há ${k.available} "${k.name}" disponível(is).`;
+  const need = cartNeed();
+  for(const comp of c.components){
+    const p = products.find(x=>x.id===comp.productId);
+    if(!p || (need[comp.productId]||0) + comp.qty > (p.stock||0)) return `Estoque insuficiente de "${comp.label}". Para outra cor, adicione o kit de novo.`;
+  }
+  return null;
+}
+function renderKitGrid(){
+  const box = document.getElementById('kit-grid-box'), grid = document.getElementById('kit-grid');
+  const term = normTxt(productSearchTerm.trim());
+  const list = kits.filter(k=> k.active!==false && (!term || normTxt(k.name).includes(term)));
+  if(!list.length){ box.style.display='none'; grid.innerHTML=''; return; }
+  box.style.display='';
+  grid.innerHTML = list.map(k=>{
+    const bloq = kitAvailability(k);
+    const resto = typeof k.available==='number' ? `restam ${Math.max(k.available-(cartKitNeed()[k.id]||0),0)}` : 'kit';
+    return `<button type="button" class="product-card kit ${bloq?'disabled':''}" ${bloq?'disabled':''} onclick="openKitSell('${k.id}')">
+      <div class="pname">${k.name}</div>
+      <div class="pmeta"><span>${bloq ? bloq : resto}</span></div>
+      <div class="pprice">${fmtBRL(k.price)}</div>
+    </button>`;
+  }).join('');
+}
+
+let kitSellId = null;
+function openKitSell(kid){
+  const k = kits.find(x=>x.id===kid); if(!k) return;
+  const bloq = kitAvailability(k);
+  if(bloq){ showToast(`"${k.name}": ${bloq}.`); return; }
+  kitSellId = kid;
+  document.getElementById('kit-sell-title').textContent = k.name;
+  document.getElementById('kit-sell-price').textContent = fmtBRL(k.price);
+  const need = cartNeed();
+  document.getElementById('kit-sell-slots').innerHTML = (k.components||[]).map((comp,ci)=>{
+    const opts = kitCompProducts(comp).filter(p=> (p.stock||0) - (need[p.id]||0) >= (comp.qty||1));
+    const label = `${comp.qty>1?comp.qty+'× ':''}${comp.label||'Item'}`;
+    if(opts.length===1) return `<div class="field"><label>${label}</label><input type="text" readonly value="${prodLabel(opts[0]).replace(/"/g,'&quot;')}"><input type="hidden" id="kit-slot-${ci}" value="${opts[0].id}"></div>`;
+    return `<div class="field"><label>${label} — escolha</label>
+      <select id="kit-slot-${ci}"><option value="">Selecione...</option>${opts.map(p=>`<option value="${p.id}">${prodLabel(p)} (saldo ${(p.stock||0)-(need[p.id]||0)})</option>`).join('')}</select></div>`;
+  }).join('');
+  openModal('modal-kit-sell');
+}
+document.getElementById('btn-kit-add').addEventListener('click', ()=>{
+  const k = kits.find(x=>x.id===kitSellId); if(!k) return;
+  const comps = [];
+  for(let ci=0; ci<(k.components||[]).length; ci++){
+    const comp = k.components[ci];
+    const pid = document.getElementById('kit-slot-'+ci).value;
+    if(!pid){ showToast(`Escolha: ${comp.label||'item'}.`); return; }
+    const p = products.find(x=>x.id===pid);
+    comps.push({productId:pid, name:p.name, category:p.category||'', qty:comp.qty||1, salePrice:p.salePrice||0, label:prodLabel(p)});
+  }
+  // mesmo produto escolhido em dois itens do kit: confere o total
+  const need = cartNeed(), extra = {};
+  comps.forEach(c=>{ extra[c.productId]=(extra[c.productId]||0)+c.qty; });
+  for(const pid of Object.keys(extra)){
+    const p = products.find(x=>x.id===pid);
+    if((need[pid]||0)+extra[pid] > (p.stock||0)){ showToast(`Estoque insuficiente de "${p.name}".`); return; }
+  }
+  const same = cart.find(c=>c.kind==='kit' && c.kitId===k.id && c.components.map(x=>x.productId).join('|')===comps.map(x=>x.productId).join('|'));
+  if(same) same.qty += 1;
+  else cart.push({kind:'kit', kitId:k.id, name:k.name, category:'', unitPrice:round2(k.price||0), qty:1, components:comps,
+                  uid: Date.now().toString(36)+Math.random().toString(36).slice(2,7)});
+  closeModal('modal-kit-sell');
+  renderCart(); renderProductGrid();
+});
+/* Transforma uma linha de kit do carrinho nos itens que vão para a venda. */
+function kitLineItems(c){
+  const total = round2(c.unitPrice*c.qty);
+  const w = c.components.map(k=> (k.salePrice||0)*k.qty);
+  const W = w.reduce((a,b)=>a+b,0);
+  let resto = total;
+  return c.components.map((k,i)=>{
+    const qty = k.qty*c.qty;
+    const sub = i===c.components.length-1 ? round2(resto) : round2(W>0 ? total*w[i]/W : total/c.components.length);
+    resto = round2(resto - sub);
+    return {productId:k.productId, name:k.name, category:k.category||'', qty, unitPrice:round2(sub/qty), subtotal:sub,
+            listUnitPrice:k.salePrice||0, kitId:c.kitId, kitName:c.name, kitGroup:c.uid, kitQty:c.qty, kitPrice:c.unitPrice};
+  });
+}
+function kitCounterAdjust(batch, items, sign){
+  const n = {};
+  groupSaleItems(items).filter(g=>g.kit).forEach(g=>{ const id = g.items[0].kitId; if(id) n[id]=(n[id]||0)+g.qty; });
+  Object.keys(n).forEach(kid=>{
+    const k = kits.find(x=>x.id===kid); if(!k) return;
+    batch.update(db.collection('kits').doc(kid), {
+      sold: firebase.firestore.FieldValue.increment(-sign*n[kid]),
+      ...(typeof k.available==='number' ? {available: firebase.firestore.FieldValue.increment(sign*n[kid])} : {})
+    });
+  });
+}
+
+/* ---------- cadastro de kits (aba Estoque) ---------- */
+function renderKitsTable(){
+  document.getElementById('kit-count').textContent = kits.length ? `(${kits.length})` : '';
+  document.getElementById('btn-seed-kits').style.display = kits.length ? 'none' : '';
+  const tb = document.getElementById('kits-table');
+  tb.innerHTML = kits.length===0
+    ? `<tr><td colspan="6"><div class="empty-state"><div class="glyph">🎁</div>Nenhum kit cadastrado. Use <b>Criar os kits da lista</b> ou <b>+ Novo kit</b>.</div></td></tr>`
+    : kits.map(k=>{
+      const comp = (k.components||[]).map(c=>{
+        const ps = kitCompProducts(c);
+        const aviso = ps.length ? '' : ' <span class="low-stock" title="Nenhum produto encontrado com esse nome">⚠ não encontrado</span>';
+        return `${c.qty>1?c.qty+'× ':''}${c.label}${aviso}`;
+      }).join(' + ') || '<span class="low-stock">sem itens</span>';
+      return `<tr style="${k.active===false?'opacity:.55;':''}">
+        <td>${k.name}${k.active===false?' <span style="font-size:11px; color:var(--text-dim);">(oculto)</span>':''}</td>
+        <td class="mono">${fmtBRL(k.price)}</td>
+        <td style="font-size:12.5px;">${comp}</td>
+        <td class="mono">${typeof k.available==='number' ? `<span class="${k.available<=0?'low-stock':''}">${k.available}</span>` : '<span style="color:var(--text-dim);">sem limite</span>'}</td>
+        <td class="mono">${k.sold||0}</td>
+        <td style="white-space:nowrap;">
+          <button class="btn btn-ghost btn-sm" onclick="openKitEdit('${k.id}')">Editar</button>
+          <button class="btn btn-ghost btn-sm" onclick="deleteKit('${k.id}')">Excluir</button>
+        </td>
+      </tr>`;}).join('');
+}
+let kitEditId = null, keComps = [];
+function keCompHtml(c,i){
+  const ps = kitCompProducts(c);
+  const prev = !String(c.match||'').trim() ? 'Digite parte do nome do produto.'
+    : ps.length ? `Encontrados: <b>${ps.map(prodLabel).join('</b>, <b>')}</b>` : '<span class="low-stock">Nenhum produto encontrado — confira o nome ou cadastre o produto.</span>';
+  return `<div class="kit-comp">
+    <div class="row-flex">
+      <div class="field" style="max-width:70px; min-width:60px;"><label>Qtd.</label><input type="number" min="1" value="${c.qty||1}" onchange="keSet(${i},'qty',this.value)"></div>
+      <div class="field"><label>Item (como aparece)</label><input type="text" value="${(c.label||'').replace(/"/g,'&quot;')}" placeholder="Ex: Bíblia" onchange="keSet(${i},'label',this.value)"></div>
+      <button class="link-btn" style="color:var(--stamp); padding-bottom:10px;" onclick="keDel(${i})">remover</button>
+    </div>
+    <div class="row-flex" style="margin-top:8px;">
+      <div class="field"><label>Nome contém</label><input type="text" value="${(c.match||'').replace(/"/g,'&quot;')}" placeholder="ex: biblia" oninput="keSet(${i},'match',this.value,true)"></div>
+      <div class="field"><label>Exceto (opcional)</label><input type="text" value="${(c.exclude||'').replace(/"/g,'&quot;')}" placeholder="ex: natal" oninput="keSet(${i},'exclude',this.value,true)"></div>
+    </div>
+    <div class="kit-preview" id="ke-prev-${i}">${prev}</div>
+  </div>`;
+}
+function keRender(){ document.getElementById('ke-comps').innerHTML = keComps.map(keCompHtml).join(''); }
+function keSet(i, field, val, onlyPreview){
+  keComps[i][field] = field==='qty' ? Math.max(parseInt(val)||1,1) : val;
+  if(onlyPreview){
+    const ps = kitCompProducts(keComps[i]);
+    document.getElementById('ke-prev-'+i).innerHTML = !String(keComps[i].match||'').trim() ? 'Digite parte do nome do produto.'
+      : ps.length ? `Encontrados: <b>${ps.map(prodLabel).join('</b>, <b>')}</b>` : '<span class="low-stock">Nenhum produto encontrado — confira o nome ou cadastre o produto.</span>';
+  }
+}
+function keDel(i){ keComps.splice(i,1); keRender(); }
+document.getElementById('btn-ke-add-comp').addEventListener('click', ()=>{ keComps.push({label:'', qty:1, match:'', exclude:''}); keRender(); });
+function openKitEdit(kid){
+  const k = kid ? kits.find(x=>x.id===kid) : null;
+  kitEditId = k ? k.id : null;
+  document.getElementById('kit-edit-title').textContent = k ? 'Editar kit' : 'Novo kit';
+  document.getElementById('ke-name').value = k ? k.name : '';
+  document.getElementById('ke-price').value = k ? String(k.price).replace('.',',') : '';
+  document.getElementById('ke-available').value = k && typeof k.available==='number' ? k.available : '';
+  document.getElementById('ke-active').checked = !k || k.active!==false;
+  keComps = k ? JSON.parse(JSON.stringify(k.components||[])) : [{label:'', qty:1, match:'', exclude:''}];
+  keRender();
+  openModal('modal-kit-edit');
+}
+document.getElementById('btn-new-kit').addEventListener('click', ()=>openKitEdit(null));
+document.getElementById('btn-save-kit').addEventListener('click', async ()=>{
+  const name = document.getElementById('ke-name').value.trim();
+  const price = round2(parseBRLInput(document.getElementById('ke-price').value));
+  const avRaw = document.getElementById('ke-available').value.trim();
+  const comps = keComps.map(c=>({label:(c.label||'').trim() || (c.match||'').trim(), qty:Math.max(parseInt(c.qty)||1,1), match:(c.match||'').trim(), exclude:(c.exclude||'').trim()}))
+                       .filter(c=>c.match);
+  if(!name){ showToast('Dê um nome ao kit.'); return; }
+  if(!(price>0)){ showToast('Informe o preço do kit.'); return; }
+  if(!comps.length){ showToast('Adicione ao menos um item com "Nome contém" preenchido.'); return; }
+  const data = {name, price, active: document.getElementById('ke-active').checked, components: comps,
+    available: avRaw==='' ? firebase.firestore.FieldValue.delete() : Math.max(parseInt(avRaw)||0,0),
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp(), updatedBy: emailParaUsuario(currentUser.email)};
+  try{
+    if(kitEditId) await db.collection('kits').doc(kitEditId).update(data);
+    else { if(avRaw==='') delete data.available; await db.collection('kits').add({...data, sold:0}); }
+    closeModal('modal-kit-edit');
+    showToast('Kit salvo.');
+  }catch(err){ console.error(err); showToast('Erro ao salvar o kit. Verifique as regras do Firebase para a coleção "kits".'); }
+});
+async function deleteKit(kid){
+  const k = kits.find(x=>x.id===kid); if(!k) return;
+  if(!confirm(`Excluir "${k.name}"? As vendas já feitas com este kit não mudam. Se quiser só tirar da tela de venda, use Editar e desmarque "Mostrar".`)) return;
+  try{ await db.collection('kits').doc(kid).delete(); showToast('Kit excluído.'); }
+  catch(err){ console.error(err); showToast('Erro ao excluir o kit.'); }
+}
+/* Kits passados pela loja (nov/2026). Os itens acham os produtos pelo nome. */
+const KITS_SUGERIDOS = [
+  {name:'Kit 1 - Bíblia + Devocionário', price:121, available:6, components:[{label:'Bíblia',match:'biblia'},{label:'Devocionário',match:'devocion'}]},
+  {name:'Kit 2 - Bíblia + Devocionário + Capa', price:123, available:6, components:[{label:'Bíblia',match:'biblia'},{label:'Devocionário',match:'devocion'},{label:'Capa',match:'capa'}]},
+  {name:'Kit 3 - Bíblia + Caixa', price:95, available:4, components:[{label:'Bíblia',match:'biblia'},{label:'Caixa',match:'caixa'}]},
+  {name:'Kit 4 - Caneca', price:42, available:6, components:[{label:'Caneca',match:'caneca'}]},
+  {name:'Kit 5 - Devocionário + Bloco + Chaveiro', price:61, available:28, components:[{label:'Devocionário',match:'devocion'},{label:'Bloco',match:'bloco'},{label:'Chaveiro',match:'chaveiro'}]},
+  {name:'Kit 7 - Bobbie Goods + Sacola Tipo Mochila', price:53, components:[{label:'Bobbie Goods',match:'bobbie',exclude:'natal'},{label:'Sacola tipo mochila',match:'sacola, mochila, saco infantil'}]},
+  {name:'Kit 8 - Bobbie Goods + Calendário do Advento + Canetinha', price:44, components:[{label:'Bobbie Goods',match:'bobbie',exclude:'natal'},{label:'Calendário do Advento',match:'calendario'},{label:'Canetinha',match:'canetinha'}]},
+  {name:'Kit 9 - Bobbie Goods Natal + Calendário do Advento', price:34, components:[{label:'Bobbie Goods Natal',match:'bobbie natal'},{label:'Calendário do Advento',match:'calendario'}]}
+];
+document.getElementById('btn-seed-kits').addEventListener('click', async ()=>{
+  if(!confirm(`Criar ${KITS_SUGERIDOS.length} kits (Kit 1 a 5 e 7 a 9) com os preços e quantidades da lista? Depois você pode editar cada um.`)) return;
+  try{
+    const batch = db.batch(), user = emailParaUsuario(currentUser.email);
+    KITS_SUGERIDOS.forEach(k=> batch.set(db.collection('kits').doc(), {
+      ...k, components: k.components.map(c=>({qty:1, exclude:'', ...c})), active:true, sold:0,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp(), updatedBy: user
+    }));
+    await batch.commit();
+    showToast('Kits criados. Confira os itens marcados com ⚠.');
+  }catch(err){ console.error(err); showToast('Erro ao criar os kits. Verifique as regras do Firebase para a coleção "kits".'); }
+});
 
 /* ============================ CAIXA (DINHEIRO) ============================
    Lançamentos manuais ficam na coleção "cashbox": abertura (saldo inicial), retirada
@@ -1441,14 +1784,14 @@ function devocTotalPelaRegra(n, dateKey){
   if(dateKey && dateKey < DEVOC_INICIO_REGRA_NOVA) return round2(n*DEVOC_PRECO_1 - 5*Math.floor(n/2));
   return devocTotalAtual(n);
 }
-function devocQtdCarrinho(){ return cart.filter(c=>isDevocionario(c.name)).reduce((s,c)=>s+c.qty,0); }
+function devocQtdCarrinho(){ return cart.filter(c=>c.kind!=='kit' && isDevocionario(c.name)).reduce((s,c)=>s+c.qty,0); }
 /* Recalcula o preço dos devocionários do carrinho: a 1ª unidade (do primeiro devocionário
    adicionado) sai a R$ 35,00 e todas as outras a R$ 32,50. Cada linha guarda o total dela
    (lineTotal) e quantas unidades saíram a R$ 35,00 (fullQty). */
 function applyDevocPricing(){
   let cheioUsado = false;
   cart.forEach(c=>{
-    if(!isDevocionario(c.name)){ delete c.lineTotal; delete c.fullQty; return; }
+    if(c.kind==='kit' || !isDevocionario(c.name)){ delete c.lineTotal; delete c.fullQty; return; }
     const cheio = cheioUsado ? 0 : Math.min(1, c.qty);
     if(cheio) cheioUsado = true;
     c.listUnitPrice = DEVOC_PRECO_1;
@@ -1459,6 +1802,7 @@ function applyDevocPricing(){
 }
 function lineTotal(c){ return c.lineTotal!=null ? c.lineTotal : round2(c.unitPrice*c.qty); }
 function linePriceLabel(c){
+  if(c.kind==='kit') return `kit ${fmtBRL(c.unitPrice)} un.`;
   if(!isDevocionario(c.name)) return `${fmtBRL(c.unitPrice)} un.`;
   const promo = c.qty - (c.fullQty||0);
   const partes = [];
@@ -1489,6 +1833,7 @@ document.getElementById('product-search').addEventListener('input', e=>{
 });
 
 function renderProductGrid(){
+  renderKitGrid();
   const grid = document.getElementById('product-grid');
   const term = productSearchTerm.trim().toLowerCase();
   // Só aparecem na venda os produtos com estoque. Ao registrar uma entrada (reposição)
@@ -1518,9 +1863,9 @@ function addProductToCart(pid){
   const p = products.find(x=>x.id===pid);
   if(!p) return;
   if((p.stock||0) <= 0){ showToast(`"${p.name}" está sem estoque.`); return; }
-  const existing = cart.find(c=>c.productId===pid);
-  const currentQty = existing ? existing.qty : 0;
-  if(currentQty+1 > p.stock){ showToast(`Estoque insuficiente (${p.stock} disponível).`); return; }
+  const existing = cart.find(c=>c.kind!=='kit' && c.productId===pid);
+  const naCesta = cartNeed()[pid]||0;   // inclui o que já está reservado em kits
+  if(naCesta+1 > p.stock){ showToast(`Estoque insuficiente (${p.stock} disponível${naCesta?`, ${naCesta} já no carrinho`:''}).`); return; }
   if(existing){ existing.qty += 1; } else { cart.push({productId:pid, name:p.name, category:p.category||'', unitPrice:p.salePrice, qty:1}); }
   renderCart();
 }
@@ -1533,7 +1878,7 @@ function renderCart(){
   } else {
     el.innerHTML = cart.map((c,i)=>`
       <div class="cart-item">
-        <div class="name">${c.name}<br><span class="mono" style="color:var(--text-dim); font-size:11.5px;">${c.category?c.category+' · ':''}${linePriceLabel(c)}</span></div>
+        <div class="name">${c.kind==='kit' ? '<span class="tag tag-kit" style="font-size:9px; padding:1px 6px;">kit</span> ' : ''}${c.name}<br>${c.kind==='kit' ? `<span class="kit-cart-comps">${kitCompsText(c.components)}</span><br>` : ''}<span class="mono" style="color:var(--text-dim); font-size:11.5px;">${c.category?c.category+' · ':''}${linePriceLabel(c)}</span></div>
         <div class="qty-ctl">
           <button onclick="changeCartQty(${i},-1)">−</button>
           <span class="mono">${c.qty}</span>
@@ -1558,11 +1903,22 @@ function renderCart(){
   document.getElementById('cart-total').textContent = fmtBRL(cartFinalTotal());
   if(paymentRows.length===1){ paymentRows[0].amount = round2(cartFinalTotal()); }
   renderPaymentRows();
+  renderKitGrid();
 }
 function changeCartQty(i, delta){
   const c = cart[i];
+  if(c.kind==='kit'){
+    if(delta>0){
+      const falta = kitLineCanGrow(c);
+      if(falta){ showToast(falta); return; }
+    }
+    c.qty += delta;
+    if(c.qty<=0) cart.splice(i,1);
+    renderCart();
+    return;
+  }
   const p = products.find(x=>x.id===c.productId);
-  if(delta>0 && p && c.qty+1 > p.stock){ showToast(`Estoque insuficiente (${p.stock} disponível).`); return; }
+  if(delta>0 && p && (cartNeed()[c.productId]||0)+1 > p.stock){ showToast(`Estoque insuficiente (${p.stock} disponível).`); return; }
   c.qty += delta;
   if(c.qty<=0) cart.splice(i,1);
   renderCart();
@@ -1678,10 +2034,16 @@ document.getElementById('btn-finish-sale').addEventListener('click', async ()=>{
   }
 
   // Confere o estoque de novo na hora de fechar (pode ter mudado desde que o item foi pro carrinho)
-  for(const c of cart){
-    const p = products.find(x=>x.id===c.productId);
-    if(!p){ showToast(`"${c.name}" não está mais no catálogo. Remova do carrinho.`); return; }
-    if(c.qty > (p.stock||0)){ showToast(`Estoque insuficiente de "${c.name}" (${p.stock||0} disponível). Ajuste o carrinho.`); return; }
+  const need = cartNeed();
+  for(const pid of Object.keys(need)){
+    const p = products.find(x=>x.id===pid);
+    if(!p){ showToast(`Um produto do carrinho não está mais no catálogo. Remova-o do carrinho.`); return; }
+    if(need[pid] > (p.stock||0)){ showToast(`Estoque insuficiente de "${p.name}" (${p.stock||0} disponível, ${need[pid]} no carrinho). Ajuste o carrinho.`); return; }
+  }
+  const kitNeed = cartKitNeed();
+  for(const kid of Object.keys(kitNeed)){
+    const k = kits.find(x=>x.id===kid);
+    if(k && typeof k.available==='number' && kitNeed[kid] > k.available){ showToast(`Só há ${k.available} "${k.name}" disponível(is).`); return; }
   }
   // Data da venda: em branco = agora. Com uma data escolhida, usa aquele dia com o horário atual.
   const dateInput = document.getElementById('cart-sale-date').value;
@@ -1697,8 +2059,9 @@ document.getElementById('btn-finish-sale').addEventListener('click', async ()=>{
   const shipping = round2(shippingValue());
   const saleData = {
     date: saleDate,
-    items: cart.map(c=>({productId:c.productId, name:c.name, category:c.category||'', qty:c.qty, unitPrice:c.unitPrice, subtotal:lineTotal(c),
-      ...(c.listUnitPrice && c.listUnitPrice>c.unitPrice ? {listUnitPrice:c.listUnitPrice, promo:'devocionario-1o-35-demais-32,50'} : {})})),
+    items: cart.flatMap(c=> c.kind==='kit' ? kitLineItems(c) : [{productId:c.productId, name:c.name, category:c.category||'', qty:c.qty, unitPrice:c.unitPrice, subtotal:lineTotal(c),
+      ...(c.listUnitPrice && c.listUnitPrice>c.unitPrice ? {listUnitPrice:c.listUnitPrice, promo:'devocionario-1o-35-demais-32,50'} : {})}]),
+    ...(cart.some(c=>c.kind==='kit') ? {hasKit:true} : {}),
     subtotal: round2(cartTotal()),
     discount,
     ...(shipping>0 ? {shipping} : {}),
@@ -1712,19 +2075,28 @@ document.getElementById('btn-finish-sale').addEventListener('click', async ()=>{
     const saleRef = db.collection('sales').doc();
     batch.set(saleRef, saleData);
     const seller = emailParaUsuario(currentUser.email);
-    cart.forEach(c=>{
-      const p = products.find(x=>x.id===c.productId);
-      const ref = db.collection('products').doc(c.productId);
-        batch.update(ref, {
-          stock: (p.stock - c.qty),
-          totalSold: firebase.firestore.FieldValue.increment(c.qty),
-          totalSoldGross: firebase.firestore.FieldValue.increment(c.qty)
-        });
-        batch.set(db.collection('movements').doc(), {
-          date: saleDate,
-          productId: c.productId, productName: c.name, type:'saida', category:'venda', label:'Venda',
-          qty: c.qty, reason:'Venda', user: seller, saleId: saleRef.id
-        });
+    // Um update por produto (o mesmo produto pode estar avulso e dentro de kits).
+    Object.keys(need).forEach(pid=>{
+      const p = products.find(x=>x.id===pid);
+      batch.update(db.collection('products').doc(pid), {
+        stock: (p.stock - need[pid]),
+        totalSold: firebase.firestore.FieldValue.increment(need[pid]),
+        totalSoldGross: firebase.firestore.FieldValue.increment(need[pid])
+      });
+    });
+    saleData.items.forEach(it=>{
+      batch.set(db.collection('movements').doc(), {
+        date: saleDate,
+        productId: it.productId, productName: it.name, type:'saida', category:'venda', label: it.kitName ? 'Venda (kit)' : 'Venda',
+        qty: it.qty, reason: it.kitName ? `Venda — ${it.kitName}` : 'Venda', user: seller, saleId: saleRef.id
+      });
+    });
+    Object.keys(kitNeed).forEach(kid=>{
+      const k = kits.find(x=>x.id===kid); if(!k) return;
+      batch.update(db.collection('kits').doc(kid), {
+        sold: firebase.firestore.FieldValue.increment(kitNeed[kid]),
+        ...(typeof k.available==='number' ? {available: firebase.firestore.FieldValue.increment(-kitNeed[kid])} : {})
+      });
     });
     await batch.commit();
     showReceipt(saleData);
@@ -1799,8 +2171,25 @@ function paymentLabel(p){
   }
   return p.method;
 }
+/* Agrupa os itens de uma venda: cada kit vira uma linha só, com os produtos escolhidos. */
+function groupSaleItems(items){
+  const out = [], seen = {};
+  (items||[]).forEach((i,idx)=>{
+    if(i.kitGroup){
+      if(seen[i.kitGroup]){ seen[i.kitGroup].items.push(i); seen[i.kitGroup].subtotal += (i.subtotal||0); return; }
+      const g = {kit:true, name:i.kitName||'Kit', qty:i.kitQty||1, items:[i], subtotal:(i.subtotal||0)};
+      seen[i.kitGroup] = g; out.push(g);
+    } else out.push({kit:false, item:i, idx});
+  });
+  return out;
+}
+function kitItemsText(list, qty){
+  return list.map(i=>{ const q = (i.qty||1)/(qty||1); return (q>1?q+'× ':'') + i.name + (i.category && !String(i.name).toLowerCase().includes(String(i.category).toLowerCase()) ? ' '+i.category : ''); }).join(' + ');
+}
 function itemsSummary(items){
-  return items.map(i=> i.qty+'× '+i.name + (i.presale?' (pré-venda)':'')).join(', ');
+  return groupSaleItems(items).map(g=> g.kit
+    ? `${g.qty}× ${g.name} (${kitItemsText(g.items, g.qty)})`
+    : g.item.qty+'× '+g.item.name + (g.item.presale?' (pré-venda)':'')).join(', ');
 }
 
 function showReceipt(sale){
@@ -1809,7 +2198,9 @@ function showReceipt(sale){
     <div class="receipt">
       <h3>Centenário</h3>
       <div class="sub">comprovante de venda</div>
-      ${sale.items.map(i=>`<div class="rline"><span>${i.qty}× ${i.name}${i.presale?' (pré-venda)':''}</span><span>${fmtBRL(i.subtotal)}</span></div>`).join('')}
+      ${groupSaleItems(sale.items).map(g=> g.kit
+        ? `<div class="rline"><span>${g.qty}× ${g.name}<br><span style="font-size:11px; opacity:.75;">${kitItemsText(g.items, g.qty)}</span></span><span>${fmtBRL(g.subtotal)}</span></div>`
+        : `<div class="rline"><span>${g.item.qty}× ${g.item.name}${g.item.presale?' (pré-venda)':''}</span><span>${fmtBRL(g.item.subtotal)}</span></div>`).join('')}
       <hr>
       ${(sale.discount || sale.shipping) ? `<div class="rline"><span>Subtotal</span><span>${fmtBRL(sale.subtotal!=null?sale.subtotal:sale.total+(sale.discount||0)-(sale.shipping||0))}</span></div>` : ''}
       ${sale.discount ? `<div class="rline"><span>Desconto</span><span>−${fmtBRL(sale.discount)}</span></div>` : ''}
@@ -2021,7 +2412,7 @@ async function openSaleModal(saleId){
   currentSaleModalId = saleId;
   document.getElementById('sale-modal-items').innerHTML = s.items.map((i,idx)=>
     `<div class="rline" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; gap:8px;">
-      <span>${i.qty}× ${i.name}${i.presale?' <span class="tag tag-presale" style="font-size:9px; padding:1px 6px;">pré-venda</span>':''}</span>
+      <span>${i.qty}× ${i.name}${i.presale?' <span class="tag tag-presale" style="font-size:9px; padding:1px 6px;">pré-venda</span>':''}${i.kitName?` <span class="tag tag-kit" style="font-size:9px; padding:1px 6px;">${i.kitName}</span>`:''}</span>
       <span style="display:flex; align-items:center; gap:8px;">
         <span class="mono">${fmtBRL(i.subtotal)}</span>
         ${(!s.cancelled && !i.presale) ? `<button class="link-btn" onclick="openExchangeModal(${idx})">trocar</button>` : ''}
@@ -2271,6 +2662,7 @@ document.getElementById('btn-cancel-sale').addEventListener('click', async ()=>{
         qty: it.qty, reason: p ? 'Estorno por cancelamento de venda' : 'Estorno por cancelamento de venda (produto excluído do catálogo, estoque não pôde ser ajustado)', user, saleId: currentSaleModalId
       });
     });
+    kitCounterAdjust(batch, s.items, +1);
     batch.update(db.collection('sales').doc(currentSaleModalId), {
       cancelled: true,
       cancelledAt: firebase.firestore.FieldValue.serverTimestamp(),
@@ -2315,6 +2707,7 @@ document.getElementById('btn-undo-cancel-sale').addEventListener('click', async 
         qty: it.qty, reason: p ? 'Reativação por desfazer cancelamento' : 'Desfazer cancelamento (produto excluído do catálogo, estoque não pôde ser ajustado)', user, saleId: currentSaleModalId
       });
     });
+    kitCounterAdjust(batch, s.items, -1);
     batch.update(db.collection('sales').doc(currentSaleModalId), {
       cancelled: false,
       cancelledAt: firebase.firestore.FieldValue.delete(),
@@ -2650,6 +3043,21 @@ async function runReport(){
         <td class="mono">${fmtBRL(tot.gross)}</td><td class="mono">${fd(round2(tot.gross-tot.net))}</td>
         <td class="mono">${fmtBRL(tot.net)}</td>
       </tr>`;
+
+    // Kits vendidos no período
+    const byKit = {};
+    activeSales.forEach(s=>{
+      const share = payFilter ? (s.total>0 ? saleRevenueForFilter(s)/s.total : 0) : 1;
+      if(share<=0) return;
+      groupSaleItems(s.items).filter(g=>g.kit).forEach(g=>{
+        if(!byKit[g.name]) byKit[g.name] = {name:g.name, qty:0, total:0};
+        byKit[g.name].qty += g.qty*share; byKit[g.name].total += g.subtotal*share;
+      });
+    });
+    const kitRows = Object.values(byKit).sort((a,b)=> a.name.localeCompare(b.name,'pt-BR',{numeric:true}));
+    document.getElementById('report-kits-panel').style.display = kitRows.length ? '' : 'none';
+    document.getElementById('report-kits-count').textContent = kitRows.length ? `(${kitRows.reduce((a,r)=>a+r.qty,0)} kits)` : '';
+    document.getElementById('report-kits').innerHTML = kitRows.map(r=>`<tr><td>${r.name}</td><td class="mono">${Number.isInteger(r.qty)?r.qty:r.qty.toFixed(2)}</td><td class="mono">${fmtBRL(r.total)}</td></tr>`).join('');
 
     const tbody = document.getElementById('report-table');
     tbody.innerHTML = filtered.length===0
