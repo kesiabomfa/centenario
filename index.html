@@ -249,6 +249,21 @@
   .product-card.disabled .pprice{ color:var(--text-dim); }
   .product-card.presale{ border-color:var(--brass-dim); border-style:dashed; }
   .product-empty{ grid-column:1/-1; }
+  /* abas da tela de venda + grupos de produtos */
+  .sale-tabs{ display:flex; gap:6px; margin:0 0 14px; border-bottom:1px solid var(--border); }
+  .sale-tabs button{ background:none; border:none; padding:8px 14px; font:inherit; font-size:13.5px; font-weight:600; color:var(--text-dim); cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px; }
+  .sale-tabs button.active{ color:var(--brass-dim); border-bottom-color:var(--brass); }
+  .sale-tabs .n{ font-family:'IBM Plex Mono'; font-size:11px; font-weight:500; margin-left:4px; opacity:.8; }
+  .product-card.group{ border-left:4px solid var(--brass); }
+  .product-card.group .popts{ font-size:10.5px; color:var(--brass-dim); font-weight:600; margin-bottom:8px; }
+  .variant-grid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(118px,1fr)); gap:8px; margin-bottom:14px; }
+  .variant-btn{ position:relative; border:1px solid var(--border); border-radius:8px; padding:10px 10px 8px; background:var(--panel); text-align:left; cursor:pointer; font:inherit; }
+  .variant-btn:hover:not(:disabled){ border-color:var(--brass); }
+  .variant-btn:disabled{ opacity:.45; cursor:not-allowed; background:var(--panel-alt); }
+  .variant-btn .vname{ font-weight:600; font-size:13.5px; color:var(--ink); line-height:1.2; }
+  .variant-btn .vmeta{ font-size:10.5px; color:var(--text-dim); margin-top:4px; }
+  .variant-btn .vin{ position:absolute; top:-7px; right:-7px; background:var(--brass); color:#fff; border-radius:20px; font-size:11px; font-weight:700; min-width:20px; height:20px; display:flex; align-items:center; justify-content:center; padding:0 5px; }
+  .variant-sub{ font-size:11px; text-transform:uppercase; letter-spacing:1.5px; color:var(--text-dim); font-weight:600; margin:2px 0 8px; }
   /* kits */
   .product-card.kit{ border-color:#d9bf86; background:#fbf3df; }
   .product-card.kit .pname{ color:var(--brass-dim); }
@@ -364,10 +379,12 @@
             <h2 style="margin:0;">Produtos</h2>
             <input type="text" id="product-search" placeholder="Buscar produto...">
           </div>
-          <div id="kit-grid-box" style="display:none; margin-bottom:14px;">
-            <div class="kit-section-title">Kits</div>
+          <div class="sale-tabs" id="sale-tabs">
+            <button type="button" class="active" data-stab="produtos">Produtos<span class="n" id="stab-n-produtos"></span></button>
+            <button type="button" data-stab="kits" id="stab-btn-kits" style="display:none;">Kits<span class="n" id="stab-n-kits"></span></button>
+          </div>
+          <div id="kit-grid-box" style="display:none;">
             <div class="product-grid" id="kit-grid"></div>
-            <div class="kit-section-title" style="margin-top:14px;">Produtos avulsos</div>
           </div>
           <div class="product-grid" id="product-grid"></div>
         </div>
@@ -673,6 +690,8 @@
     <button class="close-x" data-close="modal-product">✕</button>
     <h3 id="product-modal-title">Novo produto</h3>
     <div class="field"><label>Nome</label><input id="np-name" type="text"></div>
+    <div class="field"><label>Grupo na tela de venda <span style="text-transform:none; letter-spacing:0; font-weight:400;">(opcional)</span></label><input id="np-group" type="text" placeholder="Automático — ex: Bíblias, Camisas">
+      <div style="font-size:11.5px; color:var(--text-dim); margin-top:5px;">Produtos com o mesmo grupo aparecem num cartão só e o caixa escolhe a opção. Em branco, o sistema agrupa sozinho pelo nome (bíblias, camisas, devocionários...). Escreva <i>nenhum</i> para o produto aparecer sozinho.</div></div>
     <div class="row-flex">
       <div class="field"><label>Cor / Variante</label><input id="np-category" type="text" placeholder="Ex: Azul, Preta, Único"></div>
       <div class="field"><label>Estoque mínimo</label><input id="np-min" type="number" value="0" min="0"></div>
@@ -763,6 +782,17 @@
     <div class="field"><label>Trocar por</label><select id="exchange-new-product"></select></div>
     <div style="font-size:11.5px; color:var(--text-dim); margin:-4px 0 14px;">O valor da venda não muda — o item só é substituído no estoque e no comprovante. Se o preço do novo item for diferente, ajuste com um desconto na próxima venda, se necessário.</div>
     <button class="btn btn-brass btn-block" id="btn-confirm-exchange">Confirmar troca</button>
+  </div>
+</div>
+
+<!-- Modal: escolher cor / tamanho de um grupo de produtos -->
+<div class="modal-bg" id="modal-variants">
+  <div class="modal" style="max-width:520px;">
+    <button class="close-x" data-close="modal-variants">✕</button>
+    <h3 id="variants-title">Produto</h3>
+    <div style="font-size:12px; color:var(--text-dim); margin:-4px 0 14px;">Toque na opção para colocar no carrinho. Pode tocar mais de uma vez ou escolher várias.</div>
+    <div id="variants-body"></div>
+    <button class="btn btn-brass btn-block" data-close="modal-variants">Pronto</button>
   </div>
 </div>
 
@@ -1053,8 +1083,7 @@ function renderKitGrid(){
   const box = document.getElementById('kit-grid-box'), grid = document.getElementById('kit-grid');
   const term = normTxt(productSearchTerm.trim());
   const list = kits.filter(k=> k.active!==false && (!term || normTxt(k.name).includes(term)));
-  if(!list.length){ box.style.display='none'; grid.innerHTML=''; return; }
-  box.style.display='';
+  if(!list.length){ grid.innerHTML = `<div class="empty-state product-empty"><div class="glyph">🎁</div>${kits.length ? 'Nenhum kit encontrado' : 'Nenhum kit cadastrado'}</div>`; return; }
   grid.innerHTML = list.map(k=>{
     const bloq = kitAvailability(k);
     const resto = typeof k.available==='number' ? `restam ${Math.max(k.available-(cartKitNeed()[k.id]||0),0)}` : 'kit';
@@ -1581,7 +1610,7 @@ function renderProducts(){
 document.getElementById('btn-new-product').addEventListener('click', ()=>{
   editingProductId = null;
   document.getElementById('product-modal-title').textContent = 'Novo produto';
-  ['np-name','np-category','np-cost','np-price','np-min'].forEach(id=>document.getElementById(id).value='');
+  ['np-name','np-group','np-category','np-cost','np-price','np-min'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('np-stock').value = '0';
   document.getElementById('np-stock').disabled = false;
   document.getElementById('np-stock-label').textContent = 'Estoque inicial';
@@ -1603,6 +1632,7 @@ function editProduct(id){
   document.getElementById('product-modal-title').textContent = 'Editar produto';
   document.getElementById('np-name').value = p.name || '';
   document.getElementById('np-category').value = p.category || '';
+  document.getElementById('np-group').value = p.group || '';
   document.getElementById('np-min').value = p.minStock || 0;
   document.getElementById('np-cost').value = String(p.costPrice||0).replace('.',',');
   document.getElementById('np-price').value = String(p.salePrice||0).replace('.',',');
@@ -1623,6 +1653,7 @@ document.getElementById('btn-save-product').addEventListener('click', async ()=>
     const data = {
       name,
       category: document.getElementById('np-category').value.trim(),
+      group: document.getElementById('np-group').value.trim(),
       costPrice: parseBRLInput(document.getElementById('np-cost').value),
       salePrice: parseBRLInput(document.getElementById('np-price').value),
       minStock: parseInt(document.getElementById('np-min').value)||0,
@@ -1642,6 +1673,7 @@ document.getElementById('btn-save-product').addEventListener('click', async ()=>
   const data = {
     name,
     category: document.getElementById('np-category').value.trim(),
+    group: document.getElementById('np-group').value.trim(),
     costPrice: parseBRLInput(document.getElementById('np-cost').value),
     salePrice: parseBRLInput(document.getElementById('np-price').value),
     minStock: parseInt(document.getElementById('np-min').value)||0,
@@ -1654,7 +1686,7 @@ document.getElementById('btn-save-product').addEventListener('click', async ()=>
     createdAt: firebase.firestore.FieldValue.serverTimestamp()
   };
   await db.collection('products').add(data);
-  ['np-name','np-category','np-cost','np-price','np-min','np-stock'].forEach(id=>document.getElementById(id).value='');
+  ['np-name','np-group','np-category','np-cost','np-price','np-min','np-stock'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('np-baseline-stock').value='';
   closeModal('modal-product');
   showToast('Produto cadastrado.');
@@ -1832,31 +1864,171 @@ document.getElementById('product-search').addEventListener('input', e=>{
   renderProductGrid();
 });
 
-function renderProductGrid(){
-  renderKitGrid();
-  const grid = document.getElementById('product-grid');
-  const term = productSearchTerm.trim().toLowerCase();
-  // Só aparecem na venda os produtos com estoque. Ao registrar uma entrada (reposição)
-  // em Movimentações, o produto volta a aparecer automaticamente.
-  const emEstoque = products.filter(p=> (p.stock||0) > 0);
-  let list = emEstoque.filter(p=> !term || p.name.toLowerCase().includes(term) || (p.category||'').toLowerCase().includes(term));
-  list = [...list].sort((a,b)=> a.name.localeCompare(b.name,'pt-BR') || (a.category||'').localeCompare(b.category||'','pt-BR'));
-  if(list.length===0){
-    const semEstoque = products.length - emEstoque.length;
-    const msg = products.length===0 ? 'Nenhum produto cadastrado ainda'
-      : emEstoque.length===0 ? 'Nenhum produto com estoque. Registre uma entrada em Movimentações para liberar a venda.'
-      : 'Nenhum produto encontrado' + (semEstoque>0 ? ' com estoque' : '');
-    grid.innerHTML = `<div class="empty-state product-empty"><div class="glyph">📦</div>${msg}</div></div>`;
-    return;
+/* ------------- tela de venda: abas, grupos e variantes -------------
+   Produtos "irmãos" (todas as bíblias, todas as camisas...) aparecem num cartão só; ao tocar,
+   abre a escolha de cor/tamanho. O grupo vem do campo "Grupo na tela de venda" do produto
+   ou, se vazio, é reconhecido pelo começo do nome. Com busca, a lista mostra os produtos
+   soltos, para achar direto (ex.: "preta"). */
+let saleTab = 'produtos';
+const AUTO_GROUPS = [
+  {key:'biblia', label:'Bíblias'},
+  {key:'devocion', label:'Devocionários'},
+  {key:'camisa', label:'Camisas'},
+  {key:'bobbie', label:'Bobbie Goods'},
+  {key:'necessa', label:'Nécessaires'},
+  {key:'saco infantil', label:'Sacos infantis'},
+  {key:'calendario', label:'Calendários'},
+  {key:'caneca', label:'Canecas'},
+  {key:'chaveiro', label:'Chaveiros'}
+];
+function productGroupName(p){
+  const g = String(p.group||'').trim();
+  if(g) return normTxt(g)==='nenhum' ? null : g;
+  const n = normTxt(p.name);
+  const hit = AUTO_GROUPS.find(a=> n.startsWith(a.key) || n.split(/\s+/).slice(0,2).join(' ').includes(a.key));
+  return hit ? hit.label : null;
+}
+/* Nome curto da opção: tira as palavras que todos do grupo têm em comum no começo. */
+function variantLabels(list){
+  const words = list.map(p=> String(p.name).trim().split(/\s+/));
+  let k = 0;
+  if(list.length>1){
+    while(words.every(w=> w.length>k+1 && normTxt(w[k])===normTxt(words[0][k]))) k++;
   }
-  grid.innerHTML = list.map(p=>{
-    return `
+  const out = {};
+  list.forEach((p,i)=>{
+    let lbl = words[i].slice(k).join(' ') || p.name;
+    if(p.category && !normTxt(p.name).includes(normTxt(p.category)) && !/^(biblia|devocionario|camisa|acessorios|kit)s?$/.test(normTxt(p.category))) lbl += ' · ' + p.category;
+    out[p.id] = lbl;
+  });
+  return out;
+}
+/* Ordem natural de tamanhos para as camisas. */
+const SIZE_ORDER = ['pp','p','m','g','gg','xg','xgg','eg','egg'];
+function sizeRank(lbl){
+  const w = normTxt(lbl).split(/[\s·/]+/);
+  const i = w.map(x=>SIZE_ORDER.indexOf(x)).find(x=>x>=0);
+  return i==null ? 99 : i;
+}
+function buildSaleGroups(){
+  const groups = {}, singles = [];
+  products.forEach(p=>{
+    const g = productGroupName(p);
+    if(!g){ singles.push(p); return; }
+    (groups[g] = groups[g] || []).push(p);
+  });
+  const cards = [];
+  Object.keys(groups).forEach(g=>{
+    const list = groups[g];
+    if(list.length===1) singles.push(list[0]);
+    else cards.push({kind:'group', name:g, list});
+  });
+  singles.forEach(p=> cards.push({kind:'single', name:p.name, p}));
+  // grupos primeiro, depois os avulsos; cada parte em ordem alfabética
+  cards.sort((a,b)=> (a.kind===b.kind ? 0 : a.kind==='group' ? -1 : 1) || a.name.localeCompare(b.name,'pt-BR',{numeric:true}));
+  return cards;
+}
+document.querySelectorAll('#sale-tabs button').forEach(b=> b.addEventListener('click', ()=>{
+  saleTab = b.dataset.stab;
+  document.querySelectorAll('#sale-tabs button').forEach(x=>x.classList.toggle('active', x===b));
+  renderProductGrid();
+}));
+function priceRangeText(list){
+  const ps = list.map(p=>p.salePrice||0);
+  const mn = Math.min(...ps), mx = Math.max(...ps);
+  return mn===mx ? fmtBRL(mn) : `a partir de ${fmtBRL(mn)}`;
+}
+function productCardHtml(p, label){
+  return `
     <button type="button" class="product-card" onclick="addProductToCart('${p.id}')">
-      <div class="pname">${p.name}</div>
+      <div class="pname">${label||p.name}</div>
       <div class="pmeta"><span>${p.category||'—'}</span><span>saldo ${p.stock}</span></div>
       <div class="pprice">${fmtBRL(p.salePrice)}</div>
     </button>`;
+}
+function renderProductGrid(){
+  renderKitGrid();
+  const grid = document.getElementById('product-grid');
+  const kitsAtivos = kits.filter(k=>k.active!==false);
+  document.getElementById('stab-btn-kits').style.display = kitsAtivos.length ? '' : 'none';
+  if(!kitsAtivos.length && saleTab==='kits'){ saleTab='produtos'; document.querySelector('#sale-tabs [data-stab="produtos"]').classList.add('active'); }
+  document.getElementById('stab-n-kits').textContent = kitsAtivos.length ? `(${kitsAtivos.length})` : '';
+  document.getElementById('kit-grid-box').style.display = saleTab==='kits' ? '' : 'none';
+  grid.style.display = saleTab==='produtos' ? '' : 'none';
+
+  const term = normTxt(productSearchTerm.trim());
+  // Só aparecem na venda os produtos com estoque. Ao registrar uma entrada (reposição)
+  // em Movimentações, o produto volta a aparecer automaticamente.
+  const emEstoque = products.filter(p=> (p.stock||0) > 0);
+  document.getElementById('stab-n-produtos').textContent = emEstoque.length ? `(${emEstoque.length})` : '';
+  if(saleTab!=='produtos') return;
+  if(emEstoque.length===0){
+    const msg = products.length===0 ? 'Nenhum produto cadastrado ainda'
+      : 'Nenhum produto com estoque. Registre uma entrada em Movimentações para liberar a venda.';
+    grid.innerHTML = `<div class="empty-state product-empty"><div class="glyph">📦</div>${msg}</div>`;
+    return;
+  }
+  if(term){
+    // busca: produtos soltos que batem com o texto (nome, cor ou grupo)
+    const list = emEstoque.filter(p=> normTxt(p.name+' '+(p.category||'')+' '+(productGroupName(p)||'')).includes(term))
+      .sort((a,b)=> a.name.localeCompare(b.name,'pt-BR',{numeric:true}));
+    grid.innerHTML = list.length ? list.map(p=>productCardHtml(p)).join('')
+      : `<div class="empty-state product-empty"><div class="glyph">📦</div>Nenhum produto com estoque encontrado</div>`;
+    return;
+  }
+  const cards = buildSaleGroups().map(c=>{
+    if(c.kind==='single') return (c.p.stock||0)>0 ? productCardHtml(c.p) : '';
+    const disp = c.list.filter(p=>(p.stock||0)>0);
+    if(!disp.length) return '';
+    if(disp.length===1) return productCardHtml(disp[0]);
+    const tot = disp.reduce((a,p)=>a+(p.stock||0),0);
+    return `
+    <button type="button" class="product-card group" onclick="openVariants('${c.name.replace(/'/g,"\\'")}')">
+      <div class="pname">${c.name}</div>
+      <div class="popts">${disp.length} opções · escolher ›</div>
+      <div class="pmeta"><span>saldo total ${tot}</span></div>
+      <div class="pprice">${priceRangeText(disp)}</div>
+    </button>`;
   }).join('');
+  grid.innerHTML = cards || `<div class="empty-state product-empty"><div class="glyph">📦</div>Nenhum produto com estoque</div>`;
+}
+
+let variantsGroup = null;
+function openVariants(groupName){
+  variantsGroup = groupName;
+  document.getElementById('variants-title').textContent = groupName;
+  renderVariants();
+  openModal('modal-variants');
+}
+function renderVariants(){
+  if(!variantsGroup) return;
+  const list = products.filter(p=> productGroupName(p)===variantsGroup);
+  const labels = variantLabels(list);
+  const need = cartNeed();
+  // camisas: separa por modelo (ex.: "BL" = baby look) e ordena por tamanho
+  const isCamisa = normTxt(variantsGroup).startsWith('camisa');
+  let blocks = [{title:'', items:list}];
+  if(isCamisa){
+    const bl = list.filter(p=> /^bl\b/.test(normTxt(labels[p.id])));
+    const tr = list.filter(p=> !bl.includes(p));
+    blocks = [{title: bl.length ? 'Tradicional' : '', items:tr}, {title:'Baby look', items:bl}].filter(b=>b.items.length);
+    bl.forEach(p=>{ labels[p.id] = labels[p.id].replace(/^BL\s+/i,''); });
+  }
+  const sorter = (a,b)=> isCamisa
+    ? (sizeRank(labels[a.id])-sizeRank(labels[b.id]) || labels[a.id].localeCompare(labels[b.id],'pt-BR'))
+    : labels[a.id].localeCompare(labels[b.id],'pt-BR',{numeric:true});
+  document.getElementById('variants-body').innerHTML = blocks.map(b=>`
+    ${b.title ? `<div class="variant-sub">${b.title}</div>` : ''}
+    <div class="variant-grid">
+      ${b.items.slice().sort(sorter).map(p=>{
+        const livre = (p.stock||0) - (need[p.id]||0);
+        const noCarr = cart.filter(c=>c.kind!=='kit' && c.productId===p.id).reduce((a,c)=>a+c.qty,0);
+        return `<button type="button" class="variant-btn" ${livre<=0?'disabled':''} onclick="addProductToCart('${p.id}'); renderVariants();">
+          ${noCarr ? `<span class="vin">${noCarr}</span>` : ''}
+          <div class="vname">${labels[p.id]}</div>
+          <div class="vmeta">${livre<=0 ? 'sem estoque' : 'saldo '+livre} · ${fmtBRL(p.salePrice)}</div>
+        </button>`;}).join('')}
+    </div>`).join('');
 }
 
 function addProductToCart(pid){
