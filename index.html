@@ -291,6 +291,9 @@
 
   /* ---------- pré-venda ---------- */
   .tag-presale{ background:#6b5b2b; color:#f2e6c9; }
+  /* ---------- local da venda (Loja / Missões) ---------- */
+  .tag-local{ background:#4b2b6b; color:#e8d9f6; }
+  .local-badge{ font-size:11px; letter-spacing:1px; text-transform:uppercase; padding:3px 10px; }
   .presale-banner{
     background:rgba(169,118,43,.10); border:1px dashed var(--brass-dim); border-radius:8px;
     padding:10px 12px; font-size:12.5px; color:var(--brass-dim); margin-bottom:12px; display:none;
@@ -325,6 +328,7 @@
   <header class="topbar">
     <div class="logo-mini"><span class="num">Centenário</span><span class="name">Caixa e Estoque</span></div>
     <div class="who">
+      <span id="who-local" class="tag tag-local local-badge" style="display:none;"></span>
       <span id="who-email">—</span>
       <button class="btn btn-ghost btn-sm" id="btn-logout">Sair</button>
     </div>
@@ -359,6 +363,8 @@
         <div class="panel">
           <h2>Formas de pagamento hoje</h2>
           <div id="dash-paymethods"></div>
+          <h2 style="margin-top:18px;">Vendas hoje por local</h2>
+          <div id="dash-bylocal"></div>
         </div>
         <div class="panel">
           <h2>Estoque baixo</h2>
@@ -537,6 +543,11 @@
 
     <!-- ---------- CAIXA (DINHEIRO) ---------- -->
     <section class="view" id="view-caixa">
+      <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px; flex-wrap:wrap;">
+        <label style="font-size:11px; text-transform:uppercase; letter-spacing:1.5px; color:var(--text-dim); font-weight:600;">Caixa de</label>
+        <select id="cx-local" class="filter-select"></select>
+        <span style="font-size:12px; color:var(--text-dim);">Cada local tem a sua gaveta: saldo, retiradas e vendas em dinheiro ficam separados.</span>
+      </div>
       <div class="grid grid-4" style="margin-bottom:16px;">
         <div class="stat-card"><div class="label">Saldo em caixa</div><div class="value brass mono" id="cx-saldo">R$ 0,00</div><div id="cx-desde" style="font-size:11.5px; color:var(--text-dim); margin-top:4px;"></div></div>
         <div class="stat-card"><div class="label">Entradas em dinheiro (vendas)</div><div class="value mono" id="cx-entradas">R$ 0,00</div></div>
@@ -615,6 +626,9 @@
               <option value="">Todas</option>
               <option>Pix</option><option>Dinheiro</option><option>Débito</option><option>Crédito</option>
             </select>
+          </div>
+          <div class="field"><label>Local</label>
+            <select id="rep-local" class="filter-select"><option value="">Todos</option></select>
           </div>
           <button class="btn btn-brass" id="btn-run-report">Gerar</button>
           <button class="btn btn-ghost btn-sm" id="btn-report-1819" title="Preenche o período com o dia 18/10 e gera o relatório">Conferir 18/10</button>
@@ -870,6 +884,31 @@ function emailParaUsuario(email){
   return (email||'').split('@')[0];
 }
 
+/* ------------------------- LOCAL DA VENDA -------------------------
+   Cada usuário vende num local. Quem não está na lista abaixo vende na "Loja".
+   O usuário "missoes" vende em "Missões": as vendas dele ficam marcadas com esse
+   local, aparecem com a etiqueta roxa "Missões" e podem ser filtradas nos Relatórios.
+   O caixa (dinheiro) também é separado por local.
+   Para criar outro local no futuro, é só acrescentar uma linha aqui. */
+const LOCAL_PADRAO = 'Loja';
+const LOCAIS_POR_USUARIO = {
+  missoes: 'Missões'
+};
+const LOCAIS = [LOCAL_PADRAO, ...new Set(Object.values(LOCAIS_POR_USUARIO))];
+function localDoUsuario(){
+  if(!currentUser) return LOCAL_PADRAO;
+  return LOCAIS_POR_USUARIO[emailParaUsuario(currentUser.email).toLowerCase()] || LOCAL_PADRAO;
+}
+/* Local de uma venda. Vendas antigas não têm o campo: vale o local de quem vendeu. */
+function saleLocal(s){
+  if(s && s.local) return s.local;
+  return LOCAIS_POR_USUARIO[String((s && s.seller) || '').toLowerCase()] || LOCAL_PADRAO;
+}
+/* Etiqueta só para locais diferentes da Loja, para não poluir as listas. */
+function localTagHtml(local){
+  return local && local!==LOCAL_PADRAO ? `<span class="tag tag-local" style="margin-right:4px;">${local}</span>` : '';
+}
+
 /* ---------------------------- estado local ---------------------------- */
 let currentUser = null;
 let products = [];      // {id,name,category,costPrice,salePrice,stock,minStock,presaleQty}
@@ -960,6 +999,12 @@ auth.onAuthStateChanged(user=>{
     document.getElementById('login-screen').style.display='none';
     document.getElementById('app-screen').style.display='block';
     document.getElementById('who-email').textContent = emailParaUsuario(user.email);
+    const meuLocal = localDoUsuario();
+    const whoLocal = document.getElementById('who-local');
+    whoLocal.textContent = meuLocal;
+    whoLocal.style.display = meuLocal!==LOCAL_PADRAO ? '' : 'none';
+    caixaLocal = meuLocal;
+    document.getElementById('cx-local').value = meuLocal;
     attachListeners();
   } else {
     document.getElementById('login-screen').style.display='flex';
@@ -1287,6 +1332,13 @@ document.getElementById('btn-seed-kits').addEventListener('click', async ()=>{
    anulados, e o registro continua no extrato riscado. */
 let caixaLanc = [];
 let caixaSalesCache = [], caixaSalesStale = true, caixaSalesDesde = null, caixaLoading = false;
+let caixaLocal = LOCAL_PADRAO;   // gaveta exibida (cada local tem a sua)
+document.getElementById('cx-local').innerHTML = LOCAIS.map(l=>`<option value="${l}">${l}</option>`).join('');
+document.getElementById('cx-local').addEventListener('change', e=>{ caixaLocal = e.target.value; renderCaixa(true); });
+document.getElementById('rep-local').innerHTML = '<option value="">Todos</option>' + LOCAIS.map(l=>`<option value="${l}">${l}</option>`).join('');
+/* Lançamentos manuais antigos não têm local: são da Loja. */
+const cxLancLocal = l => l.local || LOCAL_PADRAO;
+const cxLancDoLocal = () => caixaLanc.filter(l=> cxLancLocal(l)===caixaLocal);
 const CX_LABEL = {abertura:'Saldo inicial', retirada:'Retirada → financeiro', ajuste_mais:'Ajuste (+)', ajuste_menos:'Ajuste (−)'};
 const CX_AJUDA = {
   retirada:'Dinheiro tirado da gaveta e enviado ao financeiro. Diminui o saldo.',
@@ -1304,7 +1356,7 @@ document.getElementById('cx-tipo').addEventListener('change', e=>{ document.getE
 document.getElementById('cx-tipo-ajuda').textContent = CX_AJUDA.retirada;
 
 function cxAbertura(){
-  const ab = caixaLanc.filter(l=>l.tipo==='abertura' && !l.anulado);
+  const ab = cxLancDoLocal().filter(l=>l.tipo==='abertura' && !l.anulado);
   return ab.length ? ab[ab.length-1] : null;
 }
 function saleCashIn(s){
@@ -1314,7 +1366,7 @@ function saleCashIn(s){
 async function cxLoadSales(){
   const ab = cxAbertura();
   const desde = ab ? tsToDate(ab.date) : null;
-  const key = desde ? desde.getTime() : 0;
+  const key = caixaLocal + '|' + (desde ? desde.getTime() : 0);
   if(!caixaSalesStale && caixaSalesDesde===key) return;
   if(caixaLoading) return;
   caixaLoading = true;
@@ -1337,6 +1389,7 @@ function cxBuildRows(){
   caixaSalesCache.forEach(s=>{
     const d = tsToDate(s.date); if(!d) return;
     if(desde && d < desde) return;
+    if(saleLocal(s)!==caixaLocal) return;
     const v = saleCashIn(s); if(v<=0) return;
     const k = d.toDateString();
     if(!porDia[k]) porDia[k] = {date:d, valor:0, n:0};
@@ -1345,7 +1398,7 @@ function cxBuildRows(){
   });
   Object.values(porDia).forEach(x=> rows.push({kind:'vendas', date:x.date, entrada:x.valor, saida:0,
     label:'Vendas em dinheiro do dia', obs:`${x.n} venda${x.n===1?'':'s'}`}));
-  caixaLanc.forEach(l=>{
+  cxLancDoLocal().forEach(l=>{
     const d = tsToDate(l.date); if(!d) return;
     const antes = desde && d < desde && l.id !== (ab&&ab.id);
     const e = (l.tipo==='abertura'||l.tipo==='ajuste_mais') ? l.valor : 0;
@@ -1424,7 +1477,7 @@ document.getElementById('btn-cx-lancar').addEventListener('click', async ()=>{
      !confirm('Já existe um saldo inicial. Lançar um novo faz o saldo recomeçar a partir desta data (o que veio antes fica só como histórico). Continuar?')) return;
   try{
     await db.collection('cashbox').add({
-      tipo, valor, obs, date: firebase.firestore.Timestamp.fromDate(data),
+      tipo, valor, obs, local: caixaLocal, date: firebase.firestore.Timestamp.fromDate(data),
       user: emailParaUsuario(currentUser.email), createdAt: firebase.firestore.FieldValue.serverTimestamp()
     });
     document.getElementById('cx-valor').value=''; document.getElementById('cx-obs').value=''; cxSetNow();
@@ -1480,7 +1533,7 @@ document.getElementById('btn-cx-csv').addEventListener('click', ()=>{
   ].map(esc).join(';'));
   const blob = new Blob(['\uFEFF'+[head.map(esc).join(';'), ...lines].join('\r\n')], {type:'text/csv;charset=utf-8'});
   const url = URL.createObjectURL(blob), a = document.createElement('a');
-  a.href = url; a.download = `caixa-dinheiro-${new Date().toISOString().slice(0,10)}.csv`;
+  a.href = url; a.download = `caixa-dinheiro-${normTxt(caixaLocal).replace(/\s+/g,'-')}-${new Date().toISOString().slice(0,10)}.csv`;
   document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
 });
 
@@ -2240,7 +2293,8 @@ document.getElementById('btn-finish-sale').addEventListener('click', async ()=>{
     total,
     payments: paymentsClean,
     cashReceived, changeGiven,
-    seller: emailParaUsuario(currentUser.email)
+    seller: emailParaUsuario(currentUser.email),
+    local: localDoUsuario()
   };
   try{
     const batch = db.batch();
@@ -2260,7 +2314,8 @@ document.getElementById('btn-finish-sale').addEventListener('click', async ()=>{
       batch.set(db.collection('movements').doc(), {
         date: saleDate,
         productId: it.productId, productName: it.name, type:'saida', category:'venda', label: it.kitName ? 'Venda (kit)' : 'Venda',
-        qty: it.qty, reason: it.kitName ? `Venda — ${it.kitName}` : 'Venda', user: seller, saleId: saleRef.id
+        qty: it.qty, reason: (it.kitName ? `Venda — ${it.kitName}` : 'Venda') + (saleData.local!==LOCAL_PADRAO ? ` (${saleData.local})` : ''),
+        user: seller, saleId: saleRef.id, local: saleData.local
       });
     });
     Object.keys(kitNeed).forEach(kid=>{
@@ -2381,6 +2436,7 @@ function showReceipt(sale){
       ${sale.payments.map(p=>`<div class="rline"><span>${paymentLabel(p)}</span><span>${fmtBRL(p.amount)}</span></div>`).join('')}
       ${sale.changeGiven ? `<div class="rline"><span>Troco</span><span>${fmtBRL(sale.changeGiven)}</span></div>` : ''}
       <div class="rline"><span>Vendedor</span><span>${sale.seller}</span></div>
+      ${saleLocal(sale)!==LOCAL_PADRAO ? `<div class="rline"><span>Local</span><span>${saleLocal(sale)}</span></div>` : ''}
     </div>`;
 }
 
@@ -2405,7 +2461,7 @@ function renderTodaySales(){
     return `
     <tr class="${s.cancelled?'row-cancelled':''}">
       <td class="mono">${hora}</td>
-      <td>${itemsSummary(s.items)}</td>
+      <td>${localTagHtml(saleLocal(s))}${itemsSummary(s.items)}</td>
       <td class="mono">${qty}</td>
       <td>${s.cancelled ? '<span class="tag tag-cancelada">Cancelada</span>' : paymentsTagsHtml(s)}</td>
       <td class="mono">${fmtBRL(s.total)}</td>
@@ -2582,7 +2638,9 @@ async function openSaleModal(saleId){
   }
   if(!s){ showToast('Venda não encontrada.'); return; }
   currentSaleModalId = saleId;
-  document.getElementById('sale-modal-items').innerHTML = s.items.map((i,idx)=>
+  document.getElementById('sale-modal-items').innerHTML =
+    `<div style="font-size:12px; color:var(--text-dim); margin-bottom:8px;">Local: <b style="color:var(--ink-2);">${saleLocal(s)}</b> · vendedor: ${s.seller||'—'}</div>` +
+    s.items.map((i,idx)=>
     `<div class="rline" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; gap:8px;">
       <span>${i.qty}× ${i.name}${i.presale?' <span class="tag tag-presale" style="font-size:9px; padding:1px 6px;">pré-venda</span>':''}${i.kitName?` <span class="tag tag-kit" style="font-size:9px; padding:1px 6px;">${i.kitName}</span>`:''}</span>
       <span style="display:flex; align-items:center; gap:8px;">
@@ -2939,6 +2997,12 @@ function renderDashboard(){
     <div class="cart-item"><span class="tag ${payTagClass(m)}">${m}</span><span class="mono">${fmtBRL(byPay[m]||0)}</span></div>
   `).join('');
 
+  const byLocal = {};
+  todaySales.forEach(s=>{ const l = saleLocal(s); byLocal[l] = byLocal[l] || {n:0, total:0}; byLocal[l].n++; byLocal[l].total += s.total; });
+  document.getElementById('dash-bylocal').innerHTML = LOCAIS.map(l=>`
+    <div class="cart-item"><span>${l===LOCAL_PADRAO ? l : `<span class="tag tag-local">${l}</span>`} <span style="color:var(--text-dim); font-size:12px;">${(byLocal[l]||{n:0}).n} venda(s)</span></span><span class="mono">${fmtBRL((byLocal[l]||{total:0}).total)}</span></div>
+  `).join('');
+
   const lowEl = document.getElementById('dash-lowstock');
   lowEl.innerHTML = low.length===0
     ? `<div class="empty-state" style="padding:16px;"><div class="glyph">✓</div>Tudo certo com o estoque</div>`
@@ -2956,7 +3020,7 @@ function renderRecentSales(){
     ${recent.map(s=>`
       <tr class="${s.cancelled?'row-cancelled':''}">
         <td class="mono">${fmtDate(s.date)}</td>
-        <td>${itemsSummary(s.items)}</td>
+        <td>${localTagHtml(saleLocal(s))}${itemsSummary(s.items)}</td>
         <td>${s.cancelled ? '<span class="tag tag-cancelada">Cancelada</span>' : paymentsTagsHtml(s)}</td>
         <td>${s.seller}</td>
         <td class="mono">${fmtBRL(s.total)}</td>
@@ -3017,6 +3081,7 @@ document.getElementById('btn-report-1819').addEventListener('click', ()=>{
   document.getElementById('rep-from').value = DEVOC_DIA_REGRA_ANTIGA;
   document.getElementById('rep-to').value = DEVOC_DIA_REGRA_ANTIGA;
   document.getElementById('rep-pay').value = '';
+  document.getElementById('rep-local').value = '';
   runReport();
 });
 document.getElementById('devoc-only-errors').addEventListener('change', renderDevocAudit);
@@ -3125,6 +3190,8 @@ async function runReport(){
     if(to) query = query.where('date','<=', new Date(to+'T23:59:59'));
     const snap = await query.get();
     let filtered = snap.docs.map(d=>({id:d.id, ...d.data()}));
+    const localFilter = document.getElementById('rep-local').value;
+    if(localFilter) filtered = filtered.filter(s=> saleLocal(s)===localFilter);
     // Conferência dos devocionários: usa todas as vendas do período (independe do filtro de pagamento).
     const cobre18 = (!from || from <= DEVOC_DIA_REGRA_ANTIGA) && (!to || to >= DEVOC_DIA_REGRA_ANTIGA);
     document.getElementById('devoc-audit-panel').style.display = cobre18 ? '' : 'none';
@@ -3237,7 +3304,7 @@ async function runReport(){
       : filtered.map(s=>`
         <tr class="${s.cancelled?'row-cancelled':''}">
           <td class="mono">${fmtDate(s.date)}</td>
-          <td>${itemsSummary(s.items)}</td>
+          <td>${localTagHtml(saleLocal(s))}${itemsSummary(s.items)}</td>
           <td>${s.cancelled ? '<span class="tag tag-cancelada">Cancelada</span>' : paymentsTagsHtml(s)}</td>
           <td>${s.seller}</td>
           <td class="mono">${fmtBRL(s.total)}</td>
