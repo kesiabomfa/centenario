@@ -341,6 +341,7 @@
     <button data-view="movimentacoes">Movimentações</button>
     <button data-view="relatorios">Relatórios</button>
     <button data-view="caixa">Caixa (dinheiro)</button>
+    <button data-view="topvendidos">Top vendidos</button>
   </nav>
 
   <main>
@@ -601,6 +602,48 @@
           <thead><tr><th>Data</th><th>Lançamento</th><th>Observação</th><th>Entrada</th><th>Saída</th><th>Saldo</th><th>Usuário</th><th></th></tr></thead>
           <tbody id="cx-extrato"></tbody>
         </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ---------- TOP MAIS VENDIDOS ---------- -->
+    <section class="view" id="view-topvendidos">
+      <div class="panel">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+          <h2 style="margin:0;">Top mais vendidos — Bíblias e Devocionários</h2>
+          <div style="display:flex; gap:8px;">
+            <button class="btn btn-ghost btn-sm" id="btn-top-refresh">Atualizar</button>
+            <button class="btn btn-ghost btn-sm" id="btn-top-csv">Exportar (.csv)</button>
+          </div>
+        </div>
+        <div style="font-size:12px; color:var(--text-dim); margin-bottom:12px; line-height:1.5;">
+          <b>Em estoque</b> = Total (saldo inicial) − Vendida − Doada − Perdida.
+          <b>Vendida</b> vem das vendas não canceladas (inclui as que saíram em kit). <b>Doada</b> e <b>Perdida</b> vêm das baixas lançadas abaixo ou na aba Movimentações.
+          <b>Receita líquida</b> é o que de fato entrou (já sem descontos e com a promoção do devocionário; frete fica fora). <b>Custo total</b> = custo unit. × Total.
+          Se o estoque do sistema for diferente do calculado, aparece em vermelho embaixo do número.
+        </div>
+        <div style="overflow-x:auto;">
+        <table>
+          <thead><tr><th>#</th><th>Produto</th><th>Categoria</th><th>Vendida</th><th>Doada</th><th>Perdida</th><th class="col-stock">Em estoque</th><th>Total (soma de tudo)</th><th>Custo unit.</th><th>Custo total</th><th>Receita líquida</th></tr></thead>
+          <tbody id="top-table"></tbody>
+          <tfoot id="top-foot"></tfoot>
+        </table>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>Lançar doação ou perda</h2>
+        <div id="top-baixa-sem-permissao" style="display:none; font-size:13px; color:var(--stamp);">Seu usuário não tem permissão para lançar doação ou perda.</div>
+        <div id="top-baixa-form">
+          <div class="row-flex">
+            <div class="field"><label>Produto</label><select id="top-baixa-produto"></select></div>
+            <div class="field" style="max-width:170px;"><label>Tipo</label>
+              <select id="top-baixa-tipo"><option value="saida_doacao">Doação</option><option value="saida_perda">Perda</option></select>
+            </div>
+            <div class="field" style="max-width:90px;"><label>Qtd.</label><input type="number" id="top-baixa-qtd" value="1" min="1"></div>
+            <div class="field"><label>Observação (opcional)</label><input type="text" id="top-baixa-obs" placeholder="ex: doação para a paróquia X"></div>
+            <button class="btn btn-brass" id="btn-top-baixa">Lançar</button>
+          </div>
+          <div style="font-size:12px; color:var(--text-dim); margin-top:8px;">A baixa também diminui o estoque do sistema e aparece no histórico de Movimentações.</div>
         </div>
       </div>
     </section>
@@ -1025,6 +1068,7 @@ document.querySelectorAll('nav.tabs button').forEach(btn=>{
     btn.classList.add('active');
     document.getElementById('view-'+btn.dataset.view).classList.add('active');
     if(btn.dataset.view==='caixa') renderCaixa(true);
+    if(btn.dataset.view==='topvendidos') renderTop(true);
   });
 });
 
@@ -1036,6 +1080,7 @@ function attachListeners(){
     fillMovProductSelect();
     renderProductGrid();
     renderDashboard();
+    if(topAtiva()) renderTop();
   });
   unsubSales = db.collection('sales').orderBy('date','desc').limit(500).onSnapshot(snap=>{
     sales = snap.docs.map(d=>({id:d.id, ...d.data()}));
@@ -1044,10 +1089,14 @@ function attachListeners(){
     renderTodaySales();
     caixaSalesStale = true;
     if(document.getElementById('view-caixa').classList.contains('active')) renderCaixa();
+    topStale = true;
+    if(topAtiva()) renderTop();
   });
   unsubMov = db.collection('movements').orderBy('date','desc').limit(500).onSnapshot(snap=>{
     movements = snap.docs.map(d=>({id:d.id, ...d.data()}));
     renderMovements();
+    topStale = true;
+    if(topAtiva()) renderTop();
   });
   unsubKits = db.collection('kits').onSnapshot(snap=>{
     kits = snap.docs.map(d=>({id:d.id, ...d.data()}))
@@ -3317,6 +3366,179 @@ async function runReport(){
     btn.disabled = false; btn.textContent = 'Gerar';
   }
 }
+
+/* ======================= TOP MAIS VENDIDOS — BÍBLIAS E DEVOCIONÁRIOS =======================
+   Cada linha acha o produto pelo nome (todas as palavras de "match" + uma das cores).
+   "inicial" é o Total (saldo inicial) de cada um; pode ser alterado na própria aba
+   (fica salvo no produto, no campo saldoInicialTop). "custo" só é usado se o produto
+   não tiver preço de custo cadastrado.
+   Em estoque = inicial − vendida − doada − perdida. */
+const TOP_ITENS = [
+  {key:'devoc-bege',   nome:'Devocionário Bege/Laranja', categoria:'Devocionário', match:['devocion'], cor:['bege','laranja'], inicial:600, custo:18.02},
+  {key:'devoc-azul',   nome:'Devocionário Azul',          categoria:'Devocionário', match:['devocion'], cor:['azul'],            inicial:900, custo:18.02},
+  {key:'biblia-vinho', nome:'Bíblia do Centenário Vinho', categoria:'Bíblia',       match:['biblia'],   cor:['vinho'],           inicial:501, custo:57},
+  {key:'biblia-azul',  nome:'Bíblia do Centenário Azul',  categoria:'Bíblia',       match:['biblia'],   cor:['azul'],            inicial:557, custo:57},
+  {key:'biblia-preta', nome:'Bíblia do Centenário Preta', categoria:'Bíblia',       match:['biblia'],   cor:['pret'],            inicial:545, custo:57}
+];
+const TOP_EXCLUIR = ['capa','caixa','kit'];
+/* Quem pode lançar doação/perda e mudar o saldo inicial nesta aba.
+   Vazio = todos os usuários. Ex.: ['admin','kbomfa'] (o nome antes do @). */
+const USUARIOS_DOACAO_PERDA = [];
+function podeLancarTop(){
+  if(!USUARIOS_DOACAO_PERDA.length) return true;
+  return !!currentUser && USUARIOS_DOACAO_PERDA.map(u=>u.toLowerCase()).includes(emailParaUsuario(currentUser.email).toLowerCase());
+}
+function topAtiva(){ const v = document.getElementById('view-topvendidos'); return v && v.classList.contains('active'); }
+function topProdutos(item){
+  return products.filter(p=>{
+    const hay = normTxt(p.name+' '+(p.category||''));
+    return item.match.every(w=>hay.includes(w)) && item.cor.some(c=>hay.includes(c)) && !TOP_EXCLUIR.some(e=>hay.includes(e));
+  });
+}
+let topSales = [], topBaixas = [], topStale = true, topLoading = false;
+async function topLoad(){
+  if(!topStale || topLoading) return;
+  topLoading = true;
+  try{
+    const [sSnap, mSnap] = await Promise.all([
+      db.collection('sales').get(),
+      db.collection('movements').where('category','in',['saida_doacao','saida_perda']).get()
+    ]);
+    topSales = sSnap.docs.map(d=>({id:d.id, ...d.data()}));
+    topBaixas = mSnap.docs.map(d=>({id:d.id, ...d.data()}));
+    topStale = false;
+  }catch(err){ console.error(err); showToast('Erro ao ler os dados do Top vendidos.'); }
+  topLoading = false;
+}
+function topCalcular(){
+  return TOP_ITENS.map(item=>{
+    const prods = topProdutos(item);
+    const ids = new Set(prods.map(p=>p.id));
+    let vendida = 0, receita = 0;
+    topSales.forEach(s=>{
+      if(s.cancelled) return;
+      const items = s.items||[];
+      if(!items.some(i=>ids.has(i.productId))) return;
+      const nets = saleItemNets(s);
+      items.forEach((it,idx)=>{ if(ids.has(it.productId)){ vendida += it.qty||0; receita += nets[idx]||0; } });
+    });
+    let doada = 0, perdida = 0;
+    topBaixas.forEach(m=>{
+      if(!ids.has(m.productId)) return;
+      if(m.category==='saida_doacao') doada += m.qty||0; else perdida += m.qty||0;
+    });
+    const unico = prods.length===1 ? prods[0] : null;
+    const inicial = unico && typeof unico.saldoInicialTop==='number' ? unico.saldoInicialTop : item.inicial;
+    const custo = prods.length && prods[0].costPrice>0 ? prods[0].costPrice : item.custo;
+    return {item, prods, vendida, doada, perdida, inicial, custo,
+      estoque: inicial - vendida - doada - perdida,
+      sistema: prods.reduce((a,p)=>a+(p.stock||0),0),
+      custoTotal: round2(custo*inicial), receita: round2(receita)};
+  }).sort((a,b)=> b.vendida-a.vendida);
+}
+const fmtQtd = n => Number(n||0).toLocaleString('pt-BR');
+async function renderTop(force){
+  if(force) topStale = true;
+  const tb = document.getElementById('top-table');
+  if(topStale && !topSales.length) tb.innerHTML = `<tr><td colspan="11"><div class="empty-state">Carregando...</div></td></tr>`;
+  await topLoad();
+  const rows = topCalcular();
+  window.__topRows = rows;
+  const pode = podeLancarTop();
+  tb.innerHTML = rows.map((r,i)=>{
+    const aviso = !r.prods.length ? '<br><span class="low-stock" style="font-size:11px;">⚠ produto não encontrado no cadastro</span>'
+      : r.prods.length>1 ? `<br><span style="font-size:11px; color:var(--text-dim);" title="${r.prods.map(prodLabel).join(', ').replace(/"/g,'&quot;')}">${r.prods.length} produtos somados</span>` : '';
+    const difSistema = r.prods.length && r.sistema!==r.estoque
+      ? `<span class="min-hint" style="color:var(--stamp);">sistema: ${fmtQtd(r.sistema)}</span>` : '';
+    const editar = pode && r.prods.length===1 ? `<br><button class="link-btn" style="font-size:11px;" onclick="topEditarInicial('${r.item.key}')">editar</button>` : '';
+    return `<tr>
+      <td class="mono">${i+1}</td>
+      <td>${r.item.nome}${aviso}</td>
+      <td>${r.item.categoria}</td>
+      <td class="mono">${fmtQtd(r.vendida)}</td>
+      <td class="mono">${fmtQtd(r.doada)}</td>
+      <td class="mono">${fmtQtd(r.perdida)}</td>
+      <td class="mono col-stock">${fmtQtd(r.estoque)}${difSistema}</td>
+      <td class="mono">${fmtQtd(r.inicial)}${editar}</td>
+      <td class="mono">${fmtBRL(r.custo)}</td>
+      <td class="mono">${fmtBRL(r.custoTotal)}</td>
+      <td class="mono" style="font-weight:600;">${fmtBRL(r.receita)}</td>
+    </tr>`;}).join('');
+  const t = rows.reduce((a,r)=>({vendida:a.vendida+r.vendida, doada:a.doada+r.doada, perdida:a.perdida+r.perdida,
+    estoque:a.estoque+r.estoque, inicial:a.inicial+r.inicial, custoTotal:a.custoTotal+r.custoTotal, receita:a.receita+r.receita}),
+    {vendida:0,doada:0,perdida:0,estoque:0,inicial:0,custoTotal:0,receita:0});
+  document.getElementById('top-foot').innerHTML = `<tr style="font-weight:700; border-top:2px solid var(--border);">
+    <td></td><td colspan="2">TOTAL</td>
+    <td class="mono">${fmtQtd(t.vendida)}</td><td class="mono">${fmtQtd(t.doada)}</td><td class="mono">${fmtQtd(t.perdida)}</td>
+    <td class="mono col-stock">${fmtQtd(t.estoque)}</td><td class="mono">${fmtQtd(t.inicial)}</td><td></td>
+    <td class="mono">${fmtBRL(t.custoTotal)}</td><td class="mono">${fmtBRL(t.receita)}</td></tr>`;
+
+  // formulário de doação / perda
+  document.getElementById('top-baixa-form').style.display = pode ? '' : 'none';
+  document.getElementById('top-baixa-sem-permissao').style.display = pode ? 'none' : '';
+  const sel = document.getElementById('top-baixa-produto'), keep = sel.value;
+  const opts = [];
+  TOP_ITENS.forEach(item=> topProdutos(item).forEach(p=>{ if(!opts.some(o=>o.id===p.id)) opts.push(p); }));
+  sel.innerHTML = opts.length ? opts.map(p=>`<option value="${p.id}">${prodLabel(p)} (${p.stock||0} no sistema)</option>`).join('')
+    : '<option value="">Nenhum produto encontrado</option>';
+  if(keep && opts.some(o=>o.id===keep)) sel.value = keep;
+}
+async function topEditarInicial(key){
+  const r = (window.__topRows||[]).find(x=>x.item.key===key);
+  if(!r || r.prods.length!==1) return;
+  if(!podeLancarTop()){ showToast('Seu usuário não tem permissão.'); return; }
+  const v = prompt(`Total (saldo inicial) de "${r.item.nome}":`, r.inicial);
+  if(v===null) return;
+  const n = parseInt(String(v).replace(/\./g,''),10);
+  if(!(n>=0)){ showToast('Valor inválido.'); return; }
+  try{
+    await db.collection('products').doc(r.prods[0].id).update({saldoInicialTop:n});
+    showToast('Saldo inicial atualizado.');
+  }catch(err){ console.error(err); showToast('Erro ao salvar o saldo inicial.'); }
+}
+document.getElementById('btn-top-refresh').addEventListener('click', ()=>renderTop(true));
+document.getElementById('btn-top-baixa').addEventListener('click', async ()=>{
+  if(!podeLancarTop()){ showToast('Seu usuário não tem permissão para lançar doação ou perda.'); return; }
+  const pid = document.getElementById('top-baixa-produto').value;
+  const tipo = document.getElementById('top-baixa-tipo').value;
+  const qty = parseInt(document.getElementById('top-baixa-qtd').value)||0;
+  const obs = document.getElementById('top-baixa-obs').value.trim();
+  const p = products.find(x=>x.id===pid);
+  if(!p){ showToast('Selecione um produto.'); return; }
+  if(qty<=0){ showToast('Informe uma quantidade válida.'); return; }
+  if(qty > (p.stock||0)){ showToast(`Estoque insuficiente no sistema (${p.stock||0} disponível).`); return; }
+  const map = MOV_TYPE_MAP[tipo];
+  if(!confirm(`Lançar ${map.label.toLowerCase()}: ${qty}× "${prodLabel(p)}"?\nO estoque do sistema vai diminuir ${qty}.`)) return;
+  try{
+    const batch = db.batch();
+    batch.set(db.collection('movements').doc(), {
+      date: firebase.firestore.FieldValue.serverTimestamp(),
+      productId: pid, productName: p.name, type:'saida', category: tipo, label: map.label,
+      qty, reason: obs ? `${map.defaultReason} — ${obs}` : map.defaultReason, user: emailParaUsuario(currentUser.email)
+    });
+    batch.update(db.collection('products').doc(pid), {
+      stock: firebase.firestore.FieldValue.increment(-qty),
+      totalSaidas: firebase.firestore.FieldValue.increment(qty)
+    });
+    await batch.commit();
+    document.getElementById('top-baixa-qtd').value = 1;
+    document.getElementById('top-baixa-obs').value = '';
+    showToast(tipo==='saida_doacao' ? 'Doação lançada.' : 'Perda lançada.');
+    renderTop(true);
+  }catch(err){ console.error(err); showToast('Erro ao lançar a baixa.'); }
+});
+document.getElementById('btn-top-csv').addEventListener('click', ()=>{
+  const rows = window.__topRows||[];
+  const num = v => String(round2(v).toFixed(2)).replace('.',',');
+  const esc = v => `"${String(v==null?'':v).replace(/"/g,'""')}"`;
+  const head = ['#','Produto','Categoria','Vendida','Doada','Perdida','Em estoque','Total (soma de tudo)','Custo unit. (R$)','Custo total (R$)','Receita líquida (R$)'];
+  const lines = rows.map((r,i)=>[i+1, r.item.nome, r.item.categoria, r.vendida, r.doada, r.perdida, r.estoque, r.inicial,
+    num(r.custo), num(r.custoTotal), num(r.receita)].map(esc).join(';'));
+  const blob = new Blob(['\uFEFF'+[head.map(esc).join(';'), ...lines].join('\r\n')], {type:'text/csv;charset=utf-8'});
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = `top-vendidos-${new Date().toISOString().slice(0,10)}.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+});
 </script>
 </body>
 </html>
