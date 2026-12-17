@@ -619,9 +619,7 @@
         <div style="font-size:12px; color:var(--text-dim); margin-bottom:12px; line-height:1.5;">
           <b>Em estoque</b> = Total (saldo inicial) − Vendida − Doada − Perdida.
           <b>Vendida</b> vem das vendas não canceladas (inclui as que saíram em kit). <b>Doada</b> e <b>Perdida</b> vêm das baixas lançadas abaixo ou na aba Movimentações.
-          <b>Receita líquida</b> é o que de fato entrou (já sem descontos e com a promoção do devocionário; frete fica fora). <b>Custo total</b> = custo unit. × Total.
-          Se o estoque do sistema for diferente do calculado, aparece em vermelho embaixo do número.
-        </div>
+          <b>Receita líquida</b> é o que de fato entrou (já sem descontos e com a promoção do devocionário; frete fica fora). <b>Custo total</b> = custo unit. × Total.        </div>
         <div style="overflow-x:auto;">
         <table>
           <thead><tr><th>#</th><th>Produto</th><th>Categoria</th><th>Vendida</th><th>Doada</th><th>Perdida</th><th class="col-stock">Em estoque</th><th>Total (soma de tudo)</th><th>Custo unit.</th><th>Custo total</th><th>Receita líquida</th></tr></thead>
@@ -643,7 +641,7 @@
             <div class="field"><label>Observação (opcional)</label><input type="text" id="top-baixa-obs" placeholder="ex: doação para a paróquia X"></div>
             <button class="btn btn-brass" id="btn-top-baixa">Lançar</button>
           </div>
-          <div style="font-size:12px; color:var(--text-dim); margin-top:8px;">A baixa também diminui o estoque do sistema e aparece no histórico de Movimentações.</div>
+          <div style="font-size:12px; color:var(--text-dim); margin-top:8px;">A baixa também aparece no histórico de Movimentações.</div>
         </div>
       </div>
     </section>
@@ -3432,7 +3430,6 @@ function topCalcular(){
     const custo = prods.length && prods[0].costPrice>0 ? prods[0].costPrice : item.custo;
     return {item, prods, vendida, doada, perdida, inicial, custo,
       estoque: inicial - vendida - doada - perdida,
-      sistema: prods.reduce((a,p)=>a+(p.stock||0),0),
       custoTotal: round2(custo*inicial), receita: round2(receita)};
   }).sort((a,b)=> b.vendida-a.vendida);
 }
@@ -3448,8 +3445,6 @@ async function renderTop(force){
   tb.innerHTML = rows.map((r,i)=>{
     const aviso = !r.prods.length ? '<br><span class="low-stock" style="font-size:11px;">⚠ produto não encontrado no cadastro</span>'
       : r.prods.length>1 ? `<br><span style="font-size:11px; color:var(--text-dim);" title="${r.prods.map(prodLabel).join(', ').replace(/"/g,'&quot;')}">${r.prods.length} produtos somados</span>` : '';
-    const difSistema = r.prods.length && r.sistema!==r.estoque
-      ? `<span class="min-hint" style="color:var(--stamp);">sistema: ${fmtQtd(r.sistema)}</span>` : '';
     const editar = pode && r.prods.length===1 ? `<br><button class="link-btn" style="font-size:11px;" onclick="topEditarInicial('${r.item.key}')">editar</button>` : '';
     return `<tr>
       <td class="mono">${i+1}</td>
@@ -3458,7 +3453,7 @@ async function renderTop(force){
       <td class="mono">${fmtQtd(r.vendida)}</td>
       <td class="mono">${fmtQtd(r.doada)}</td>
       <td class="mono">${fmtQtd(r.perdida)}</td>
-      <td class="mono col-stock">${fmtQtd(r.estoque)}${difSistema}</td>
+      <td class="mono col-stock">${fmtQtd(r.estoque)}</td>
       <td class="mono">${fmtQtd(r.inicial)}${editar}</td>
       <td class="mono">${fmtBRL(r.custo)}</td>
       <td class="mono">${fmtBRL(r.custoTotal)}</td>
@@ -3479,7 +3474,7 @@ async function renderTop(force){
   const sel = document.getElementById('top-baixa-produto'), keep = sel.value;
   const opts = [];
   TOP_ITENS.forEach(item=> topProdutos(item).forEach(p=>{ if(!opts.some(o=>o.id===p.id)) opts.push(p); }));
-  sel.innerHTML = opts.length ? opts.map(p=>`<option value="${p.id}">${prodLabel(p)} (${p.stock||0} no sistema)</option>`).join('')
+  sel.innerHTML = opts.length ? opts.map(p=>`<option value="${p.id}">${prodLabel(p)}</option>`).join('')
     : '<option value="">Nenhum produto encontrado</option>';
   if(keep && opts.some(o=>o.id===keep)) sel.value = keep;
 }
@@ -3506,9 +3501,9 @@ document.getElementById('btn-top-baixa').addEventListener('click', async ()=>{
   const p = products.find(x=>x.id===pid);
   if(!p){ showToast('Selecione um produto.'); return; }
   if(qty<=0){ showToast('Informe uma quantidade válida.'); return; }
-  if(qty > (p.stock||0)){ showToast(`Estoque insuficiente no sistema (${p.stock||0} disponível).`); return; }
+  if(qty > (p.stock||0)){ showToast(`Estoque insuficiente (${p.stock||0} disponível).`); return; }
   const map = MOV_TYPE_MAP[tipo];
-  if(!confirm(`Lançar ${map.label.toLowerCase()}: ${qty}× "${prodLabel(p)}"?\nO estoque do sistema vai diminuir ${qty}.`)) return;
+  if(!confirm(`Lançar ${map.label.toLowerCase()}: ${qty}× "${prodLabel(p)}"?`)) return;
   try{
     const batch = db.batch();
     batch.set(db.collection('movements').doc(), {
